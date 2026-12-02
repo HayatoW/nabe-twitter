@@ -1,19 +1,29 @@
-import { Link } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import { Avatar, AvatarFallback } from '@ui-sdk/react/avatar';
+import type { MouseEvent } from 'react';
 import type { PostData } from './page-props';
 
 const dateFormat = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
 
 export default function PostCard({ post, permalink }: { post: PostData; permalink?: boolean }) {
+    const href = '/posts/' + post.id;
     const date = <time dateTime={post.created_at}>{dateFormat.format(new Date(post.created_at))}</time>;
+
+    function openPost(event: MouseEvent<HTMLElement>) {
+        if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.target instanceof Element && event.target.closest('a, button, img, input, select, textarea, label, summary, [contenteditable]')) return;
+        if (event.currentTarget.ownerDocument.getSelection()?.isCollapsed === false) return;
+        router.visit(href);
+    }
+
     return (
-        <article className="post-card" data-detail={!permalink}>
+        <article className="post-card" data-detail={!permalink} onClick={permalink ? openPost : undefined}>
             <header className="post-author">
                 <Avatar className="post-avatar" aria-hidden="true"><AvatarFallback>H</AvatarFallback></Avatar>
                 <div className="author-meta">
                     <strong>Hayato</strong>
                     <span>@HayatoW</span>
-                    {permalink && <><span aria-hidden="true">·</span><Link href={'/posts/' + post.id}>{date}</Link></>}
+                    {permalink && <><span aria-hidden="true">·</span><Link href={href}>{date}</Link></>}
                 </div>
             </header>
             <div className="post-content">
