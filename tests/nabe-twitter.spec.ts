@@ -141,5 +141,82 @@ test('only the owner can enroll and publish; posts and images are public', async
     expect(plainHead).toContain(`<meta property="og:description" content="${escapedPrefix}${'鍋'.repeat(154)}…">`);
     expect(plainHead).not.toContain('property="og:image"');
     expect(plainHead).toContain('<meta name="twitter:card" content="summary">');
+
+    const path = new URL(postUrl).pathname;
+    const likePath = path + '/like';
+    const replyPath = path + '/replies';
+    expect((await guest.request.put(likePath, { headers: { Accept: 'application/json' } })).status()).toBe(419);
+    expect((await guest.request.put(likePath, { headers: guestHeaders })).status()).toBe(422);
+    const guestReply = 'ゲストからの返信 <b>テキスト</b>';
+    expect((await guest.request.post(replyPath, { headers: guestHeaders, data: { body: guestReply } })).status()).toBe(422);
+
+    await publicPage.goto('/');
+    const like = post.getByRole('button', { name: 'いいね 0件' });
+    await like.click();
+    await expect(post.getByRole('button', { name: 'いいね 1件' })).toHaveAttribute('aria-pressed', 'true');
+    for (let i = 0; i < 2; i++) {
+        expect((await guest.request.put(likePath, { headers: guestHeaders })).status()).toBe(204);
+    }
+    await publicPage.reload();
+    await expect(post.getByRole('button', { name: 'いいね 1件' })).toHaveAttribute('aria-pressed', 'true');
+    await post.getByRole('button', { name: 'いいね 1件' }).click();
+    await expect(like).toHaveAttribute('aria-pressed', 'false');
+    await like.click();
+    await expect(post.getByRole('button', { name: 'いいね 1件' })).toHaveAttribute('aria-pressed', 'true');
+
+    await publicPage.goto(postUrl);
+    await expect(publicPage.getByRole('button', { name: 'いいね 1件' })).toHaveAttribute('aria-pressed', 'true');
+    expect((await guest.request.post(replyPath, { headers: guestHeaders, data: { body: guestReply } })).status()).toBe(422);
+    await publicPage.getByRole('textbox', { name: '返信本文' }).fill(guestReply);
+    await publicPage.getByRole('button', { name: '返信する' }).click();
+    await expect(publicPage).toHaveURL(/\/replies\/[\da-f-]+$/);
+    const guestReplyUrl = publicPage.url();
+    const guestReplyPath = new URL(guestReplyUrl).pathname;
+    const guestReplyId = guestReplyPath.split('/').at(-1);
+    const publicReply = publicPage.getByRole('article').filter({ hasText: guestReply });
+    await expect(publicReply.getByText('匿名', { exact: true })).toBeVisible();
+    await expect(publicReply.getByText(guestReply, { exact: true })).toBeVisible();
+    await expect(publicReply.locator('b')).toHaveCount(0);
+    expect((await guest.request.delete(guestReplyPath, { headers: guestHeaders })).status()).toBe(401);
+
+    await page.goto(guestReplyUrl);
+    const ownerReplyTarget = page.getByRole('article').filter({ hasText: guestReply });
+    await ownerReplyTarget.getByRole('button', { name: 'いいね 0件' }).click();
+    await expect(ownerReplyTarget.getByText('なべがいいね')).toBeVisible();
+    const ownerReply = '投稿者からの返信';
+    await page.getByRole('textbox', { name: '返信本文' }).fill(ownerReply);
+    await page.getByRole('button', { name: '返信する' }).click();
+    await expect(page.getByRole('article').filter({ hasText: ownerReply }).getByText('@nabe', { exact: true })).toBeVisible();
+    const ownerReplyUrl = page.url();
+    expect(ownerReplyUrl).not.toBe(guestReplyUrl);
+    await expect(page.getByRole('region', { name: '返信元' }).getByText(guestReply, { exact: true })).toBeVisible();
+    await publicPage.reload();
+    await expect(publicReply.getByText('なべがいいね')).toBeVisible();
+    await expect(publicPage.getByRole('region', { name: '返信一覧' }).getByText(ownerReply)).toBeVisible();
+
+    const anotherGuest = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+    const anotherHeaders = { Accept: 'application/json', 'X-XSRF-TOKEN': await csrfFor(anotherGuest) };
+    const nested = await anotherGuest.request.post(replyPath, {
+        headers: anotherHeaders,
+        data: { body: '別のゲストからの返信', parent_reply_id: guestReplyId, token: 'XXXX.DUMMY.TOKEN.XXXX', display_name: '訪問者' },
+    });
+    expect(nested.ok()).toBeTruthy();
+    const { id: nestedId } = await nested.json() as { id: string };
+    const limited = await anotherGuest.request.post(replyPath, {
+        headers: anotherHeaders, data: { body: '早すぎる返信', token: 'XXXX.DUMMY.TOKEN.XXXX' },
+    });
+    expect(limited.status()).toBe(429);
+    await publicPage.reload();
+    await expect(publicPage.getByRole('region', { name: '返信一覧' }).getByText('訪問者', { exact: true })).toBeVisible();
+    await anotherGuest.close();
+
+    page.once('dialog', (dialog) => dialog.accept());
+    await ownerReplyTarget.getByRole('button', { name: '非表示' }).click();
+    await expect(page).toHaveURL(postUrl);
+    await expect(page.getByText(guestReply, { exact: true })).toHaveCount(0);
+    expect((await guest.request.get(guestReplyUrl)).status()).toBe(404);
+    expect((await guest.request.get(ownerReplyUrl)).status()).toBe(404);
+    expect((await guest.request.get('/replies/' + nestedId)).status()).toBe(404);
+    expect((await guest.request.put(guestReplyPath + '/like', { headers: guestHeaders })).status()).toBe(404);
     await guest.close();
 });

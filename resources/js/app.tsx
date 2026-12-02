@@ -4,10 +4,11 @@ import { withMonitoring } from './monitoring';
 import Timeline from './pages/Timeline';
 import Post from './pages/Post';
 import Login from './pages/Login';
+import Reply from './pages/Reply';
 import type { SharedProps } from './page-props';
 import './plain.css';
 
-const pages = { Timeline, Post, Login };
+const pages = { Timeline, Post, Login, Reply };
 
 createInertiaApp<SharedProps>({
     resolve(name) {

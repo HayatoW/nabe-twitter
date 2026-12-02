@@ -52,6 +52,9 @@ Chromium の仮想認証器とローカルの Supabase データベースおよ�
    | `SUPABASE_URL` | プロジェクトの HTTPS API URL |
    | `SUPABASE_SERVICE_ROLE_KEY` | プロジェクトのサーバー専用の従来型 `service_role` JWT |
    | `OWNER_SETUP_TOKEN` | 新しく生成した本番専用のランダムトークン |
+   | `TURNSTILE_SITE_KEY` | Cloudflare Turnstile の公開サイトキー（Managed、本番ホスト名のみ許可） |
+   | `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile のサーバー専用シークレットキー |
+   | `TURNSTILE_HOSTNAMES` | 検証で許可するホスト名（カンマ区切り。本番は `nabe-twitter.vercel.app`） |
    | `SENTRY_DSN` | 任意。Rust サーバー用の Sentry DSN |
    | `SENTRY_FRONTEND_DSN` | 任意。ブラウザーに渡す公開用の Sentry DSN |
 
@@ -83,6 +86,12 @@ Vercel と Supabase は独立してデプロイするため、実行順序は保
 ## フロントエンド
 
 Inertia + React と TypeScript（strict モード）で X 風のタイムラインを表示します。アバターは [UI SDK](https://ui-sdk.dev)、ボタンは [shadcn/ui](https://ui.shadcn.com) のコンポーネントを元にしています。配色は OS のダーク／ライト設定に従います。`npm run lint` で [shadcn-ui/lint](https://github.com/shadcn-ui/lint)、`npm run typecheck` で型チェックを実行します。
+
+### 匿名のいいねと返信
+
+アカウントなしで投稿や返信にいいねでき、返信はスレッド形式で公開されます。ゲストはブラウザのセッションにつき初回のいいねでボット確認が必要です。返信には毎回確認があり、同じセッションからは1分に1件・24時間に20件までです。返信はプレーンテキストのみで、任意の表示名は30文字まで、本文は280文字までです。投稿者の「なべ」（`@nabe`）はボット確認なしで参加でき、返信の枝を非表示にできます。
+
+本番では [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) の Free プランで Managed ウィジェットを作り、本番ホスト名だけを許可して両方のキーと `TURNSTILE_HOSTNAMES` を設定してください。検証結果のホスト名は設定値と完全一致する必要があります。本番でキーや許可ホスト名が未設定の場合はゲストの書き込みだけを無効にします。非本番の localhost では両方のキーを未設定にすると公式テスト用キーを使います。テスト用キーは本番では利用できません。
 
 ### Supabase の型生成
 
