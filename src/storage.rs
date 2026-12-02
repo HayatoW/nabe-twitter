@@ -1,5 +1,6 @@
 use std::{io::Cursor, time::Duration};
 
+use crate::origin::{self, LocalHosts, PathRule, SchemeRule, UrlRules, UsernameRule};
 use image::{ImageFormat, ImageReader, Limits};
 use laravel::{Result, abort_with, config::Env};
 use reqwest::{Client, redirect::Policy};
@@ -22,14 +23,14 @@ impl Images {
             .get::<String>("SUPABASE_URL")
             .and_then(|url| Url::parse(&url).ok())
             .filter(|url| {
-                (url.scheme() == "https"
-                    || (url.scheme() == "http"
-                        && matches!(url.host_str(), Some("localhost" | "127.0.0.1"))))
-                    && url.path() == "/"
-                    && url.username().is_empty()
-                    && url.password().is_none()
-                    && url.query().is_none()
-                    && url.fragment().is_none()
+                origin::conforms(
+                    url,
+                    &UrlRules {
+                        scheme: SchemeRule::HttpsOrLocalHttp(LocalHosts::LocalhostOrLoopbackIp),
+                        path: PathRule::Root,
+                        username: UsernameRule::Forbidden,
+                    },
+                )
             })
             .ok_or_else(|| {
                 abort_with(

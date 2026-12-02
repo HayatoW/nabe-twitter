@@ -1,3 +1,4 @@
+use crate::origin::{self, LocalHosts, PathRule, SchemeRule, UrlRules, UsernameRule};
 use laravel::axum::Json;
 use laravel::{
     Result, abort, abort_with,
@@ -81,13 +82,12 @@ impl Passkeys {
         let origin = Url::parse(&origin)
             .map_err(logged("APP_URL を URL として解釈できません", bad_origin))?;
         let host = origin.domain().ok_or_else(bad_origin)?;
-        if (origin.scheme() != "https" && !(origin.scheme() == "http" && host == "localhost"))
-            || origin.path() != "/"
-            || !origin.username().is_empty()
-            || origin.password().is_some()
-            || origin.query().is_some()
-            || origin.fragment().is_some()
-        {
+        let rules = UrlRules {
+            scheme: SchemeRule::HttpsOrLocalHttp(LocalHosts::Localhost),
+            path: PathRule::Root,
+            username: UsernameRule::Forbidden,
+        };
+        if !origin::conforms(&origin, &rules) {
             return Err(bad_origin());
         }
         let verifier = WebauthnBuilder::new(host, &origin)

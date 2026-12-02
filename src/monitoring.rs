@@ -1,5 +1,6 @@
 use std::fmt::Display;
 
+use crate::origin::{self, PathRule, SchemeRule, UrlRules, UsernameRule};
 use laravel::{Error, config::Env};
 use sentry::{ClientInitGuard, ClientOptions, Level, protocol::Event, types::Dsn};
 use url::Url;
@@ -39,10 +40,12 @@ fn is_public_dsn(raw: &str) -> bool {
     let Ok(url) = Url::parse(raw) else {
         return false;
     };
-    raw.parse::<Dsn>().is_ok()
-        && url.password().is_none()
-        && url.query().is_none()
-        && url.fragment().is_none()
+    let rules = UrlRules {
+        scheme: SchemeRule::Unchecked,
+        path: PathRule::Unchecked,
+        username: UsernameRule::Allowed,
+    };
+    raw.parse::<Dsn>().is_ok() && origin::conforms(&url, &rules)
 }
 
 pub(crate) fn report(error: &Error) {
