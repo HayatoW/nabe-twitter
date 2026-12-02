@@ -1,11 +1,13 @@
-import { Link, router } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { Avatar, AvatarFallback } from '@ui-sdk/react/avatar';
 import type { MouseEvent } from 'react';
-import type { PostData } from './page-props';
+import type { PostData, SharedProps } from './page-props';
+import DiscussionActions from './DiscussionActions';
 
 const dateFormat = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
 
-export default function PostCard({ post, permalink }: { post: PostData; permalink?: boolean }) {
+export default function PostCard({ post, owner, permalink }: { post: PostData; owner: boolean; permalink?: boolean }) {
+    const { ownerIdentity } = usePage<SharedProps>().props;
     const href = '/posts/' + post.id;
     const date = <time dateTime={post.created_at}>{dateFormat.format(new Date(post.created_at))}</time>;
 
@@ -19,10 +21,10 @@ export default function PostCard({ post, permalink }: { post: PostData; permalin
     return (
         <article className="post-card" data-detail={!permalink} onClick={permalink ? openPost : undefined}>
             <header className="post-author">
-                <Avatar className="post-avatar" aria-hidden="true"><AvatarFallback>H</AvatarFallback></Avatar>
+                <Avatar className="post-avatar" aria-hidden="true"><AvatarFallback>{ownerIdentity.name[0]}</AvatarFallback></Avatar>
                 <div className="author-meta">
-                    <strong>Hayato</strong>
-                    <span>@HayatoW</span>
+                    <strong>{ownerIdentity.name}</strong>
+                    <span>{ownerIdentity.handle}</span>
                     {permalink && <><span aria-hidden="true">·</span><Link href={href}>{date}</Link></>}
                 </div>
             </header>
@@ -34,6 +36,7 @@ export default function PostCard({ post, permalink }: { post: PostData; permalin
                     ))}
                 </div>}
                 {!permalink && <div className="post-date">{date}</div>}
+                <DiscussionActions path={'/posts/' + post.id} activity={post.activity} owner={owner} />
             </div>
         </article>
     );
