@@ -61,7 +61,7 @@ Chromium の仮想認証器とローカルの Supabase データベースおよ�
 
 ### GitHub 連携による本番デプロイ
 
-PR では GitHub Actions が Rust のテスト、フロントエンドの lint とビルドを実行します。本番デプロイには Vercel と Supabase の公式 GitHub 連携を使い、Actions シークレットは不要です。
+PR では GitHub Actions が Rust のテスト、フロントエンドの lint、TypeScript の型チェック、ビルドを実行します。本番デプロイには Vercel と Supabase の公式 GitHub 連携を使い、Actions シークレットは不要です。
 
 連携は、本番に反映してよいアプリのコードが `main` に入ってから設定してください。
 
@@ -80,7 +80,7 @@ Vercel と Supabase は独立してデプロイするため、実行順序は保
 
 ## フロントエンド
 
-Inertia + React で X 風のタイムラインを表示します。アバターは [UI SDK](https://ui-sdk.dev)、ボタンは [shadcn/ui](https://ui.shadcn.com) のコンポーネントを元にしています。配色は OS のダーク／ライト設定に従います。`npm run lint` で [shadcn-ui/lint](https://github.com/shadcn-ui/lint) を実行します。
+Inertia + React と TypeScript（strict モード）で X 風のタイムラインを表示します。アバターは [UI SDK](https://ui-sdk.dev)、ボタンは [shadcn/ui](https://ui.shadcn.com) のコンポーネントを元にしています。配色は OS のダーク／ライト設定に従います。`npm run lint` で [shadcn-ui/lint](https://github.com/shadcn-ui/lint)、`npm run typecheck` で型チェックを実行します。
 
 ## ライセンス
 

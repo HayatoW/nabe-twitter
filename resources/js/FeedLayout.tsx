@@ -1,7 +1,8 @@
 import { Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
+import type { ReactNode } from 'react';
 
-export default function FeedLayout({ title, children }) {
+export default function FeedLayout({ title, children }: { title: string; children: ReactNode }) {
     return (
         <main className="feed">
             <header className="feed-header">

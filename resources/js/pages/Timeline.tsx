@@ -2,8 +2,9 @@ import { Head, Link } from '@inertiajs/react';
 import { Composer } from '../OwnerControls';
 import PostCard from '../PostCard';
 import FeedLayout from '../FeedLayout';
+import type { TimelineProps } from '../page-props';
 
-export default function Timeline({ csrf, posts, older, owner }) {
+export default function Timeline({ csrf, posts, older, owner }: TimelineProps) {
     return (
         <FeedLayout title="タイムライン">
             <Head title="nabe-twitter" />
