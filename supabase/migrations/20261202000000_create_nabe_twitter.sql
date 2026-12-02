@@ -29,12 +29,15 @@ create index sessions_last_activity on nabe_twitter.sessions (last_activity);
 
 create table nabe_twitter.posts (
     id uuid primary key,
+    -- src/posts.rs の MAX_BODY_CHARS と同じ値
     body text not null check (char_length(body) <= 2000),
+    -- src/posts.rs の MAX_IMAGES と同じ値
     image_keys text[] not null check (cardinality(image_keys) <= 4),
     created_at timestamptz not null default now(),
     check (body <> '' or cardinality(image_keys) > 0)
 );
 create index posts_newest_first on nabe_twitter.posts (created_at desc, id desc);
 
+-- file_size_limit は src/posts.rs の MAX_UPLOAD_BYTES と同じ値
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('post-images', 'post-images', true, 3670016, array['image/jpeg', 'image/png', 'image/webp']);
