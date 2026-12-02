@@ -14,14 +14,9 @@
 }
 body { background: var(--page); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
 a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 3px; }
-.feed-layout { max-width: 1050px; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 600px) 1fr; margin: auto; }
-.rail { align-self: start; position: sticky; top: 0; padding: 10px 16px; }
-.rail-brand, .rail-home, .back-link { display: inline-flex; align-items: center; border-radius: 999px; }
-.rail-brand { padding: 12px; margin-bottom: 10px; color: var(--color-primary); }
-.rail-brand svg { width: 30px; height: 30px; }
-.rail-home { padding: 12px; gap: 18px; font-size: 19px; font-weight: 700; }
-.rail-brand:hover, .rail-home:hover, .back-link:hover { background: var(--hover); }
-.feed { min-width: 0; border-inline: 1px solid var(--line); }
+.back-link { display: inline-flex; align-items: center; border-radius: 999px; }
+.back-link:hover { background: var(--hover); }
+.feed { max-width: 600px; min-height: 100dvh; margin: auto; border-inline: 1px solid var(--line); }
 .feed-header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 20px; padding: 10px 16px; min-height: 58px; background: color-mix(in srgb, var(--page) 88%, transparent); backdrop-filter: blur(12px); }
 .feed-header h1, .login-panel h1 { font-size: 21px; font-weight: 800; }
 .feed-header p { color: var(--muted); font-size: 13px; }
@@ -65,13 +60,6 @@ a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px soli
 .login-panel p { color: var(--muted); margin-top: 8px; }
 .login-back { margin-top: 24px; }
 .login-back svg { width: 17px; height: 17px; }
-@media (max-width: 900px) {
-    .feed-layout { max-width: 672px; grid-template-columns: 72px minmax(0, 600px); }
-    .rail { padding-inline: 8px; text-align: center; }
-    .rail-home span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-}
 @media (max-width: 600px) {
-    .feed-layout { display: block; }
-    .rail { display: none; }
-    .feed { min-height: 100dvh; border: 0; }
+    .feed { border: 0; }
 }

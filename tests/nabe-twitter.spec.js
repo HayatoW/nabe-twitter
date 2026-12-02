@@ -91,6 +91,7 @@ test('only the owner can enroll and publish; posts and images are public', async
     await publicPage.goto('/');
     const post = publicPage.getByRole('article').filter({ hasText: text });
     await expect(post).toBeVisible();
+    await expect(publicPage.getByRole('complementary', { includeHidden: true })).toHaveCount(0);
     await expect(publicPage.getByRole('button', { name: '投稿する' })).toHaveCount(0);
     await expect(post.getByRole('img')).toHaveCount(3);
     await expect.poll(() => post.getByRole('img', { name: '添付画像 1' }).evaluate((img) => img.naturalWidth)).toBe(320);
@@ -98,6 +99,7 @@ test('only the owner can enroll and publish; posts and images are public', async
     await post.getByRole('link').click();
     await expect(publicPage).toHaveURL(/\/posts\/[\da-f-]+$/);
     await expect(publicPage.getByRole('heading', { name: '投稿', exact: true })).toBeVisible();
+    await expect(publicPage.getByRole('complementary', { includeHidden: true })).toHaveCount(0);
     await expect(publicPage.getByText('投稿者メニュー')).toHaveCount(0);
     await expect(publicPage.locator('a[href="/login"]')).toHaveCount(0);
     await expect(publicPage.getByText(text)).toBeVisible();
