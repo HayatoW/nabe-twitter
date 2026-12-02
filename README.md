@@ -2,7 +2,7 @@
 
 [![Built by Devin](https://raw.githubusercontent.com/club-cog/built-by-devin/main/badges/built-by-devin.svg)](https://devin.ai)
 
-Hayato だけが投稿できる公開タイムラインです。タイムラインと個別の投稿は、アカウントなしで閲覧できます。投稿者の認証にはパスキーを使用します。一般ユーザー登録、下書き、RSS はありません。
+なべだけが投稿できる公開タイムラインです。タイムラインと個別の投稿は、アカウントなしで閲覧できます。投稿者の認証にはパスキーを使用します。一般ユーザー登録、下書き、RSS はありません。
 
 ## ローカルでの起動
 
