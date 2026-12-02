@@ -1,18 +1,19 @@
+import type { Database } from './types/database';
+
 export type SharedProps = {
     csrf: string;
     sentryDsn: string | null;
 };
 
-export type PostData = {
-    id: string;
-    body: string;
-    images: string[];
-    created_at: string;
+type PostRow = Database['nabe_twitter']['Tables']['posts']['Row'];
+
+export type PostData = Pick<PostRow, 'id' | 'body' | 'created_at'> & {
+    images: PostRow['image_keys'];
 };
 
 export type TimelineProps = SharedProps & {
     posts: PostData[];
-    older: string | null;
+    older: PostRow['id'] | null;
     owner: boolean;
 };
 
