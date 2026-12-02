@@ -92,6 +92,8 @@ test('only the owner can enroll and publish; posts and images are public', async
     await publicPage.goto('/');
     const post = publicPage.getByRole('article').filter({ hasText: text });
     await expect(post).toBeVisible();
+    await expect(post.getByText('なべ', { exact: true })).toBeVisible();
+    await expect(post.getByText('@nabe', { exact: true })).toBeVisible();
     await expect(publicPage.getByRole('complementary', { includeHidden: true })).toHaveCount(0);
     await expect(publicPage.getByRole('button', { name: '投稿する' })).toHaveCount(0);
     await expect(post.getByRole('img')).toHaveCount(3);

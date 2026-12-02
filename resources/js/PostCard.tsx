@@ -1,18 +1,19 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { Avatar, AvatarFallback } from '@ui-sdk/react/avatar';
-import type { PostData } from './page-props';
+import type { PostData, SharedProps } from './page-props';
 
 const dateFormat = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
 
 export default function PostCard({ post, permalink }: { post: PostData; permalink?: boolean }) {
+    const { ownerIdentity } = usePage<SharedProps>().props;
     const date = <time dateTime={post.created_at}>{dateFormat.format(new Date(post.created_at))}</time>;
     return (
         <article className="post-card" data-detail={!permalink}>
             <header className="post-author">
-                <Avatar className="post-avatar" aria-hidden="true"><AvatarFallback>H</AvatarFallback></Avatar>
+                <Avatar className="post-avatar" aria-hidden="true"><AvatarFallback>{ownerIdentity.name[0]}</AvatarFallback></Avatar>
                 <div className="author-meta">
-                    <strong>Hayato</strong>
-                    <span>@HayatoW</span>
+                    <strong>{ownerIdentity.name}</strong>
+                    <span>{ownerIdentity.handle}</span>
                     {permalink && <><span aria-hidden="true">·</span><Link href={'/posts/' + post.id}>{date}</Link></>}
                 </div>
             </header>
