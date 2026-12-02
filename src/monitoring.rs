@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use laravel::{Error, config::Env};
 use sentry::{ClientInitGuard, ClientOptions, Level, protocol::Event, types::Dsn};
 use url::Url;
@@ -52,6 +54,22 @@ pub(crate) fn report(error: &Error) {
     });
 }
 
+/// 失敗の原因を標準エラー出力に残す。Sentry には送らない。
+pub(crate) fn log_cause(context: &str, cause: impl Display) {
+    eprintln!("{context}: {cause}");
+}
+
+/// `map_err` 用。原因を `log_cause` で残してから、利用者向けのエラーを返す。
+pub(crate) fn logged<E: Display>(
+    context: &str,
+    error: impl FnOnce() -> Error,
+) -> impl FnOnce(E) -> Error {
+    move |cause| {
+        log_cause(context, cause);
+        error()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,5 +114,13 @@ mod tests {
         assert!(!event.message.as_deref().unwrap().contains("詳細情報"));
         assert!(event.request.is_none());
         assert!(event.user.is_none());
+    }
+
+    #[test]
+    fn logging_a_cause_keeps_the_user_facing_error() {
+        let line = line!() + 1;
+        let error = logged("テスト", || laravel::abort_with(502, "利用者向け"))("原因");
+        assert_eq!(error.status().as_u16(), 502);
+        assert_eq!(error.location().unwrap().line(), line);
     }
 }

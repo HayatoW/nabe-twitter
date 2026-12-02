@@ -20,6 +20,8 @@ use url::Url;
 use uuid::Uuid;
 use webauthn_rs::prelude::*;
 
+use crate::monitoring::{log_cause, logged};
+
 #[derive(Clone)]
 pub(crate) struct Owner(Uuid);
 
@@ -76,7 +78,8 @@ impl Passkeys {
         let origin = env
             .get::<String>("APP_URL")
             .unwrap_or_else(|| "http://localhost:8000".into());
-        let origin = Url::parse(&origin).map_err(|_| bad_origin())?;
+        let origin = Url::parse(&origin)
+            .map_err(logged("APP_URL を URL として解釈できません", bad_origin))?;
         let host = origin.domain().ok_or_else(bad_origin)?;
         if (origin.scheme() != "https" && !(origin.scheme() == "http" && host == "localhost"))
             || origin.path() != "/"
@@ -89,7 +92,7 @@ impl Passkeys {
         }
         let verifier = WebauthnBuilder::new(host, &origin)
             .and_then(|builder| builder.rp_name("nabe-twitter").build())
-            .map_err(|_| bad_origin())?;
+            .map_err(logged("WebAuthn の初期化に失敗", bad_origin))?;
         let setup_token_digest = env
             .get::<String>("OWNER_SETUP_TOKEN")
             .filter(|token| !token.is_empty())
@@ -212,7 +215,9 @@ pub(crate) async fn start_setup(
     let (options, registration) = passkeys
         .verifier
         .start_passkey_registration(owner_id, "hayato", "Hayato", None)
-        .map_err(|_| abort_with(500, "パスキーの登録を開始できませんでした。"))?;
+        .map_err(logged("パスキー登録の開始に失敗", || {
+            abort_with(500, "パスキーの登録を開始できませんでした。")
+        }))?;
     let id = save_challenge(
         request.session()?,
         SETUP,
@@ -235,7 +240,9 @@ pub(crate) async fn finish_setup(
     let credential = passkeys
         .verifier
         .finish_passkey_registration(&credential, &state.registration)
-        .map_err(|_| abort_with(400, "新しいパスキーを確認できませんでした。"))?;
+        .map_err(logged("パスキー登録の検証に失敗", || {
+            abort_with(400, "新しいパスキーを確認できませんでした。")
+        }))?;
     let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
     let inserted = sqlx::query(
         "insert into nabe_twitter.owner(id, passkey) values ($1, $2) on conflict (singleton) do nothing",
@@ -264,7 +271,9 @@ pub(crate) async fn start_sign_in(
     let (options, state) = passkeys
         .verifier
         .start_passkey_authentication(&[credential])
-        .map_err(|_| abort_with(500, "パスキーでのログインを開始できませんでした。"))?;
+        .map_err(logged("パスキー認証の開始に失敗", || {
+            abort_with(500, "パスキーでのログインを開始できませんでした。")
+        }))?;
     let id = save_challenge(request.session()?, SIGN_IN, state).await?;
     Ok(Json(Options { id, options }))
 }
@@ -279,7 +288,9 @@ pub(crate) async fn finish_sign_in(
     let result = passkeys
         .verifier
         .finish_passkey_authentication(&credential, &state)
-        .map_err(|_| abort_with(401, "パスキーを確認できませんでした。"))?;
+        .map_err(logged("パスキー認証の検証に失敗", || {
+            abort_with(401, "パスキーを確認できませんでした。")
+        }))?;
     let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
     let mut tx = db.begin().await?;
     let owner: Option<(Uuid, DbJson<Passkey>)> =
@@ -309,6 +320,19 @@ pub(crate) async fn sign_out(auth: Auth<Owner>) -> Result<NoContent> {
 }
 
 fn json_body<T: DeserializeOwned>(request: &Request) -> Result<T> {
-    serde_json::from_slice(request.content().map(AsRef::as_ref).unwrap_or_default())
-        .map_err(|_| abort_with(400, "パスキーのリクエストが正しくありません。"))
+    serde_json::from_slice(request.content().map(AsRef::as_ref).unwrap_or_default()).map_err(
+        |error: serde_json::Error| {
+            // 本文にはセットアップトークンが含まれ得るため、値を含むメッセージは残さない。
+            log_cause(
+                "パスキーのリクエスト本文を JSON として解釈できません",
+                format_args!(
+                    "{:?} (line {}, column {})",
+                    error.classify(),
+                    error.line(),
+                    error.column()
+                ),
+            );
+            abort_with(400, "パスキーのリクエストが正しくありません。")
+        },
+    )
 }
