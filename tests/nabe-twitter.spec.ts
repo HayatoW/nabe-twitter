@@ -66,7 +66,10 @@ test('only the owner can enroll and publish; posts and images are public', async
     await expect(page.getByRole('button', { name: 'ポストする' })).toBeVisible();
     expect((await guest.request.post(setup, { data: { token }, headers: guestHeaders })).status()).toBe(409);
 
-    await page.getByRole('button', { name: 'ログアウト' }).click();
+    await Promise.all([
+        page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame() && new URL(frame.url()).pathname === '/'),
+        page.getByRole('button', { name: 'ログアウト' }).click(),
+    ]);
     await expect(page.getByRole('button', { name: 'ポストする' })).toHaveCount(0);
     await page.goto('/login');
     await expect(page.getByRole('heading', { name: '投稿者ログイン' })).toBeVisible();
