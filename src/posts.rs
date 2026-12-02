@@ -1,4 +1,5 @@
 use crate::{
+    discussion::{self, Activity, ReplyQuery, Viewer},
     passkeys::Owner,
     storage::{Images, Picture},
 };
@@ -12,7 +13,7 @@ use laravel::{
     container::Inject,
     db::{
         self,
-        sqlx::{self, Postgres},
+        sqlx::{self, PgConnection, Postgres},
     },
     http::{Request, UploadedFile},
     inertia::{Inertia, Page, props},
@@ -75,11 +76,12 @@ pub(crate) struct TimelineQuery {
 }
 
 #[derive(Serialize)]
-struct Post {
-    id: Uuid,
+pub(crate) struct Post {
+    pub(crate) id: Uuid,
     body: String,
     images: Vec<String>,
     created_at: String,
+    pub(crate) activity: Activity,
 }
 
 type PostRow = (Uuid, String, Vec<String>, String);
@@ -90,6 +92,7 @@ fn post((id, body, keys, created_at): PostRow, images: &Images) -> Post {
         body,
         created_at,
         images: keys.iter().map(|key| images.public_url(key)).collect(),
+        activity: Activity::default(),
     }
 }
 
@@ -109,7 +112,9 @@ pub(crate) async fn timeline(
     auth: Auth<Owner>,
     images: Inject<Images>,
     inertia: Inertia,
+    request: Request,
 ) -> Result<Page> {
+    let viewer = Viewer::resolve(&auth, &request).await?;
     let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
     let rows: Vec<PostRow> = sqlx::query_as(
         "select id, body, image_keys, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
@@ -118,33 +123,33 @@ pub(crate) async fn timeline(
          order by created_at desc, id desc limit $2",
     )
         .bind(query.before).bind(PAGE_SIZE + 1).fetch_all(&mut *db).await?;
-    drop(db);
     let older = (rows.len() > PAGE_SIZE as usize).then(|| rows[PAGE_SIZE as usize - 1].0);
-    let posts: Vec<_> = rows
+    let mut posts: Vec<_> = rows
         .into_iter()
         .take(PAGE_SIZE as usize)
         .map(|row| post(row, &images))
         .collect();
-    let owner = auth.user().await?.is_some();
+    discussion::decorate_posts(&mut db, &mut posts, &viewer).await?;
     Ok(inertia.render(
         "Timeline",
-        props! { "posts" => posts, "older" => older, "owner" => owner, "limits" => POST_LIMITS },
+        props! { "posts" => posts, "older" => older, "owner" => viewer.owner, "limits" => POST_LIMITS },
     ))
 }
 
 pub(crate) async fn show(
     Path(id): Path<String>,
+    Query(query): Query<ReplyQuery>,
+    auth: Auth<Owner>,
     images: Inject<Images>,
     inertia: Inertia,
+    request: Request,
 ) -> Result<Page> {
     let id = id.parse::<Uuid>().map_err(|_| abort(404))?;
+    let viewer = Viewer::resolve(&auth, &request).await?;
     let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
-    let row: PostRow = sqlx::query_as(
-        "select id, body, image_keys, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
-         from nabe_twitter.posts where id = $1",
-    )
-        .bind(id).fetch_optional(&mut *db).await?.ok_or_else(|| abort(404))?;
-    let post = post(row, &images);
+    let mut post = load(&mut db, id, &images).await?;
+    let replies = discussion::post_detail(&mut db, &mut post, query, &viewer).await?;
+    drop(db);
     let body = post.body.split_whitespace().collect::<Vec<_>>().join(" ");
     let title = if body.is_empty() {
         "投稿 · nabe-twitter".to_owned()
@@ -158,8 +163,17 @@ pub(crate) async fn show(
         "path": format!("/posts/{}", post.id),
     });
     Ok(inertia
-        .render("Post", props! { "post" => post })
+        .render("Post", props! { "post" => post, "replies" => replies, "owner" => viewer.owner })
         .with_view_data("post_social", social))
+}
+
+pub(crate) async fn load(db: &mut PgConnection, id: Uuid, images: &Images) -> Result<Post> {
+    let row: PostRow = sqlx::query_as(
+        "select id, body, image_keys, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+         from nabe_twitter.posts where id = $1",
+    )
+        .bind(id).fetch_optional(db).await?.ok_or_else(|| abort(404))?;
+    Ok(post(row, images))
 }
 
 #[laravel::input]
