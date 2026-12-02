@@ -1,0 +1,29 @@
+import { Link } from '@inertiajs/react';
+import { Avatar, AvatarFallback } from '@ui-sdk/react/avatar';
+
+const dateFormat = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
+
+export default function PostCard({ post, permalink }) {
+    const date = <time dateTime={post.created_at}>{dateFormat.format(new Date(post.created_at))}</time>;
+    return (
+        <article className="post-card" data-detail={!permalink}>
+            <header className="post-author">
+                <Avatar className="post-avatar" aria-hidden="true"><AvatarFallback>H</AvatarFallback></Avatar>
+                <div className="author-meta">
+                    <strong>Hayato</strong>
+                    <span>@HayatoW</span>
+                    {permalink && <><span aria-hidden="true">·</span><Link href={'/posts/' + post.id}>{date}</Link></>}
+                </div>
+            </header>
+            <div className="post-content">
+                {post.body && <p className="post-text">{post.body}</p>}
+                {post.images.length > 0 && <div className="image-grid" data-count={post.images.length}>
+                    {post.images.map((url, index) => (
+                        <img key={url} src={url} alt={'添付画像 ' + (index + 1)} loading="lazy" />
+                    ))}
+                </div>}
+                {!permalink && <div className="post-date">{date}</div>}
+            </div>
+        </article>
+    );
+}

@@ -1,0 +1,12 @@
+/.env
+/.env.*
+!/.env.example
+/node_modules/
+/public/build/
+/storage/
+/target/
+/.vercel/
+/playwright-report/
+/test-results/
+/supabase/.branches/
+/supabase/.temp/

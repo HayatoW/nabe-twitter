@@ -1,0 +1,9 @@
+.git
+.env*
+.vercel
+node_modules
+public/build
+storage
+target
+supabase/.branches
+supabase/.temp
