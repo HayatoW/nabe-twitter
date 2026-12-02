@@ -27,7 +27,9 @@ a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px soli
 .feed-tab span::after { content: ""; position: absolute; height: 4px; inset: auto 0 0; border-radius: 4px; background: var(--color-primary); }
 .feed-empty { padding: 36px 16px; text-align: center; color: var(--muted); }
 .post-card { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 0 12px; padding: 13px 16px; border-bottom: 1px solid var(--line); }
+.post-card[data-detail="false"] { cursor: pointer; }
 .post-card[data-detail="false"]:hover { background: color-mix(in srgb, var(--hover) 38%, var(--page)); }
+.post-card[data-detail="false"] .image-grid img { cursor: auto; }
 .post-author { display: contents; }
 .post-avatar { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; grid-row: span 2; background: #17334b; color: #a0d6ff; font-size: 17px; font-weight: 750; }
 .author-meta { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; color: var(--muted); }
