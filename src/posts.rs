@@ -40,6 +40,13 @@ struct Post {
 
 type PostRow = (Uuid, String, Vec<String>, String);
 
+// A literal rather than a `const` so `concat!` can keep each query a `&'static str`.
+macro_rules! post_columns {
+    () => {
+        "id, body, image_keys, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')"
+    };
+}
+
 fn post((id, body, keys, created_at): PostRow, images: &Images) -> Post {
     Post {
         id,
@@ -67,12 +74,13 @@ pub(crate) async fn timeline(
     inertia: Inertia,
 ) -> Result<Page> {
     let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
-    let rows: Vec<PostRow> = sqlx::query_as(
-        "select id, body, image_keys, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
-         from nabe_twitter.posts
+    let rows: Vec<PostRow> = sqlx::query_as(concat!(
+        "select ",
+        post_columns!(),
+        " from nabe_twitter.posts
          where $1::uuid is null or (created_at, id) < (select created_at, id from nabe_twitter.posts where id = $1)
          order by created_at desc, id desc limit $2",
-    )
+    ))
         .bind(query.before).bind(PAGE_SIZE + 1).fetch_all(&mut *db).await?;
     drop(db);
     let older = (rows.len() > PAGE_SIZE as usize).then(|| rows[PAGE_SIZE as usize - 1].0);
@@ -95,11 +103,15 @@ pub(crate) async fn show(
 ) -> Result<Page> {
     let id = id.parse::<Uuid>().map_err(|_| abort(404))?;
     let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
-    let row: PostRow = sqlx::query_as(
-        "select id, body, image_keys, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
-         from nabe_twitter.posts where id = $1",
-    )
-        .bind(id).fetch_optional(&mut *db).await?.ok_or_else(|| abort(404))?;
+    let row: PostRow = sqlx::query_as(concat!(
+        "select ",
+        post_columns!(),
+        " from nabe_twitter.posts where id = $1",
+    ))
+    .bind(id)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or_else(|| abort(404))?;
     let post = post(row, &images);
     let body = post.body.split_whitespace().collect::<Vec<_>>().join(" ");
     let title = if body.is_empty() {
@@ -175,21 +187,23 @@ pub(crate) async fn create(
     for (index, image) in pictures.into_iter().enumerate() {
         let key = format!("{id}/{index}.{}", image.extension);
         if let Err(error) = images.upload(&key, image).await {
-            images.remove(&key).await;
-            for key in &keys {
-                images.remove(key).await;
-            }
+            keys.insert(0, key);
+            remove_all(&images, &keys).await;
             return Err(error);
         }
         keys.push(key);
     }
     if let Err(error) = insert_post(id, body, &keys).await {
-        for key in &keys {
-            images.remove(key).await;
-        }
+        remove_all(&images, &keys).await;
         return Err(error);
     }
     Ok(Json(CreatedPost { id }))
+}
+
+async fn remove_all(images: &Images, keys: &[String]) {
+    for key in keys {
+        images.remove(key).await;
+    }
 }
 
 async fn insert_post(id: Uuid, body: &str, keys: &[String]) -> Result<()> {
