@@ -1,3 +1,4 @@
+mod monitoring;
 mod passkeys;
 mod posts;
 mod storage;
@@ -11,11 +12,16 @@ use laravel::{
     inertia::{self, Props},
 };
 
-struct ShareCsrf;
+struct SharedProps {
+    sentry_dsn: Option<String>,
+}
 
-impl inertia::Middleware for ShareCsrf {
+impl inertia::Middleware for SharedProps {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
-        Ok(inertia::props! { "csrf" => request.session()?.token() })
+        Ok(inertia::props! {
+            "csrf" => request.session()?.token(),
+            "sentryDsn" => self.sentry_dsn.clone(),
+        })
     }
 }
 
@@ -24,6 +30,7 @@ pub fn application() -> ApplicationBuilder {
 }
 
 fn configure(builder: ApplicationBuilder) -> ApplicationBuilder {
+    let sentry_dsn = monitoring::frontend_dsn(&Env::from_process());
     builder
         .with_env("SESSION_DRIVER", "database")
         .with_env("SESSION_TABLE", "nabe_twitter.sessions")
@@ -36,9 +43,12 @@ fn configure(builder: ApplicationBuilder) -> ApplicationBuilder {
         .with_auth(|auth, _| {
             auth.session::<passkeys::Owners>();
         })
-        .with_middleware(|middleware, _| {
+        .with_errors(|errors, _| {
+            errors.report_all(monitoring::report);
+        })
+        .with_middleware(move |middleware, _| {
             middleware.web(|web| {
-                web.append(inertia::middleware(ShareCsrf));
+                web.append(inertia::middleware(SharedProps { sentry_dsn }));
             });
         })
         .with_routing(|routing, _| {
@@ -55,4 +65,9 @@ fn configure(builder: ApplicationBuilder) -> ApplicationBuilder {
                     .middleware(Authenticate);
             });
         })
+}
+
+pub fn run() -> std::process::ExitCode {
+    let _sentry = monitoring::init(&Env::from_process());
+    application().run()
 }

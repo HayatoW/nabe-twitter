@@ -52,10 +52,22 @@ Chromium の仮想認証器とローカルの Supabase データベースおよ�
    | `SUPABASE_URL` | プロジェクトの HTTPS API URL |
    | `SUPABASE_SERVICE_ROLE_KEY` | プロジェクトのサーバー専用の従来型 `service_role` JWT |
    | `OWNER_SETUP_TOKEN` | 新しく生成した本番専用のランダムトークン |
+   | `SENTRY_DSN` | 任意。Rust サーバー用の Sentry DSN |
+   | `SENTRY_FRONTEND_DSN` | 任意。ブラウザーに渡す公開用の Sentry DSN |
 
 3. デプロイ後は `APP_URL` に指定した URL からアクセスし、投稿者のパスキーを登録してください。登録後は Vercel からセットアップトークンを削除し、再デプロイしてください。プレビューデプロイには本番の認証情報を設定しないでください。パスキーは本番ホスト名にひも付くため、登録前にホスト名を決めてください。
 
 認証情報は Git にコミットしたり、React のバンドルに含めたりしないでください。
+
+## Sentry にエラーを送信する（任意）
+
+ローカルでは `.env`、本番では Vercel の環境変数で設定します。`SENTRY_DSN` を設定すると Laravel Rust のサーバーエラーを、`SENTRY_FRONTEND_DSN` を設定すると React やブラウザーの未処理エラーを送信します。両方とも省略でき、未設定の側からは送信しません。ブラウザー用に設定するのは公開用 DSN だけです。Sentry の認証トークンは不要です。
+
+サーバーは HTTP ステータスとソースコード上の発生箇所を送信します。リクエスト本文や認証情報を送信しません。ブラウザーから送信するイベントからはリクエスト情報、ユーザー情報、操作履歴を除外しています。
+
+## フロントエンドの今後の方針
+
+初版はデザイン確定まで最小限の表示にとどめます。デザイン作業では [UI SDK](https://ui-sdk.dev)、[shadcn/ui](https://ui.shadcn.com)、[shadcn-ui/lint](https://github.com/shadcn-ui/lint) の利用を前提とし、初版には追加していません。
 
 ## ライセンス
 

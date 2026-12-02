@@ -1,5 +1,6 @@
 import { createInertiaApp } from '@inertiajs/react';
 import { createRoot } from 'react-dom/client';
+import { withMonitoring } from './monitoring';
 import Timeline from './pages/Timeline';
 import Post from './pages/Post';
 import './plain.css';
@@ -8,7 +9,8 @@ const pages = { Timeline, Post };
 
 createInertiaApp({
     resolve: (name) => pages[name],
-    setup({ el, App, props }) {
-        createRoot(el).render(<App {...props} />);
+    async setup({ el, App, props }) {
+        const app = await withMonitoring(props.initialPage.props.sentryDsn, <App {...props} />);
+        createRoot(el).render(app);
     },
 });
