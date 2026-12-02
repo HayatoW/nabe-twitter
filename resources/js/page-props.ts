@@ -3,6 +3,7 @@ import type { Database } from './types/database';
 export type SharedProps = {
     csrf: string;
     sentryDsn: string | null;
+    ownerIdentity: { name: string; handle: string };
 };
 
 type PostRow = Database['nabe_twitter']['Tables']['posts']['Row'];
