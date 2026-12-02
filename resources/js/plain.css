@@ -59,7 +59,7 @@ a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px soli
 .discussion-action:disabled { opacity: .6; cursor: not-allowed; }
 .discussion-owner-like, .reply-length { color: var(--muted); font-size: 13px; }
 .discussion-error { border-left: 3px solid #f4212e; padding-left: 8px; }
-.reply-form { margin-top: 0; scroll-margin-top: 64px; }
+.reply-form { padding: 16px; border-bottom: 1px solid var(--line); margin-top: 0; scroll-margin-top: 64px; }
 .reply-form > div:empty { display: none; }
 .composer { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 16px 16px 8px; border-bottom: 1px solid var(--line); }
 .composer-avatar { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #17334b; color: #a0d6ff; font-size: 17px; font-weight: 750; }

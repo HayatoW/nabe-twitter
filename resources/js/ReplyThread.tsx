@@ -78,7 +78,7 @@ export function ReplyComposer({ post, parent, owner }: { post: string; parent?: 
     }
 
     return (
-        <form id="reply-form" className="composer owner-form reply-form" onSubmit={submit} aria-label="返信を書く">
+        <form id="reply-form" className="owner-form reply-form" onSubmit={submit} aria-label="返信を書く">
             {!owner && <label>表示名（任意、30文字まで）
                 <input value={name} onChange={(event) => setName(event.target.value)} placeholder="匿名" disabled={busy || unavailable} />
             </label>}
