@@ -41,7 +41,7 @@ test('only the owner can enroll and publish; posts and images are public', async
 
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'タイムライン' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '投稿する' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'ポストする' })).toHaveCount(0);
     await expect(page.getByText('投稿者メニュー')).toHaveCount(0);
     await expect(page.locator('a[href="/login"]')).toHaveCount(0);
     expect((await guest.request.get('/owner')).status()).toBe(404);
@@ -63,20 +63,19 @@ test('only the owner can enroll and publish; posts and images are public', async
     await expect(page.getByRole('heading', { name: '投稿者の初回設定' })).toBeVisible();
     await page.getByLabel('セットアップトークン').fill(token);
     await page.getByRole('button', { name: 'パスキーを登録' }).click();
-    await expect(page.getByRole('button', { name: '投稿する' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'ポストする' })).toBeVisible();
     expect((await guest.request.post(setup, { data: { token }, headers: guestHeaders })).status()).toBe(409);
 
     await page.getByRole('button', { name: 'ログアウト' }).click();
-    await expect(page.getByRole('button', { name: '投稿する' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'ポストする' })).toHaveCount(0);
     await page.goto('/login');
     await expect(page.getByRole('heading', { name: '投稿者ログイン' })).toBeVisible();
     await expect(page.getByLabel('セットアップトークン')).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath('owner-login.png') });
     await page.getByRole('button', { name: 'パスキーでログイン' }).click();
-    await expect(page.getByRole('button', { name: '投稿する' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'ポストする' })).toBeVisible();
 
-    await page.getByRole('button', { name: '投稿する' }).click();
-    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'ポストする' })).toBeDisabled();
     const text = 'nabe-twitter の最初の投稿';
     await page.getByLabel('投稿本文').fill(text);
     await page.getByLabel('画像').setInputFiles(await Promise.all([
@@ -84,7 +83,7 @@ test('only the owner can enroll and publish; posts and images are public', async
         sampleImage(page, 'second.png', ['#cfecdb', '#204f3c'], '画像のプレビュー'),
         sampleImage(page, 'third.png', ['#f6dfd6', '#6d382a'], '3 枚目の添付画像'),
     ]));
-    await page.getByRole('button', { name: '投稿する' }).click();
+    await page.getByRole('button', { name: 'ポストする' }).click();
     await expect(page.getByText(text)).toBeVisible();
     await expect.poll(() => page.getByRole('img', { name: '添付画像 1' }).evaluate((img) => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBe(320);
 
@@ -95,7 +94,7 @@ test('only the owner can enroll and publish; posts and images are public', async
     await expect(post.getByText('なべ', { exact: true })).toBeVisible();
     await expect(post.getByText('@nabe', { exact: true })).toBeVisible();
     await expect(publicPage.getByRole('complementary', { includeHidden: true })).toHaveCount(0);
-    await expect(publicPage.getByRole('button', { name: '投稿する' })).toHaveCount(0);
+    await expect(publicPage.getByRole('button', { name: 'ポストする' })).toHaveCount(0);
     await expect(post.getByRole('img')).toHaveCount(3);
     await expect.poll(() => post.getByRole('img', { name: '添付画像 1' }).evaluate((img) => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBe(320);
     await publicPage.screenshot({ path: test.info().outputPath('public-timeline.png') });

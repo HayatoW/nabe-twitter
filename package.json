@@ -7,7 +7,8 @@
     "types:supabase": "types=$(npx --yes supabase@3.5.0 gen types typescript --local --schema nabe_twitter) && printf '%s\\n' \"$types\" | sed 's/[[:blank:]]*$//' > resources/js/types/database.ts",
     "lint": "oxlint resources/js",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:composer": "playwright test --config playwright.composer.config.ts"
   },
   "dependencies": {
     "@inertiajs/react": "^3.11.0",
