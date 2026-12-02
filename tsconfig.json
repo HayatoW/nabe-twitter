@@ -9,5 +9,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["resources/js", "tests", "vite.config.ts", "playwright.config.ts"]
+  "include": ["resources/js", "tests", "vite.config.ts", "playwright*.config.ts"]
 }

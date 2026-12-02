@@ -4,8 +4,10 @@ import {
     type PublicKeyCredentialCreationOptionsJSON,
     type PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/browser';
-import { useState, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type SubmitEvent } from 'react';
 import { router } from '@inertiajs/react';
+import { Avatar, AvatarFallback } from '@ui-sdk/react/avatar';
+import { Globe2, ImagePlus, LoaderCircle, X } from 'lucide-react';
 import { Button } from './Button';
 import type { LoginProps, SharedProps } from './page-props';
 
@@ -95,16 +97,52 @@ export function OwnerAccess({ enrolled, csrf }: Pick<LoginProps, 'enrolled' | 'c
 
 export function Composer({ csrf }: Pick<SharedProps, 'csrf'>) {
     const { busy, error, run } = useAction();
+    const [body, setBody] = useState('');
+    const [images, setImages] = useState<File[]>([]);
+    const [attachmentError, setAttachmentError] = useState('');
+    const [expanded, setExpanded] = useState(false);
+    const fileInput = useRef<HTMLInputElement>(null);
+    const textarea = useRef<HTMLTextAreaElement>(null);
+    const length = Array.from(body.trim()).length;
+    const canPost = (length > 0 || images.length > 0) && length <= 2000 && !busy;
+
+    useEffect(() => {
+        const input = textarea.current;
+        if (!input) return;
+        input.style.height = 'auto';
+        input.style.height = `${input.scrollHeight}px`;
+    }, [body]);
+
+    function addImages(event: ChangeEvent<HTMLInputElement>) {
+        const selected = Array.from(event.currentTarget.files ?? []);
+        event.currentTarget.value = '';
+        if (!selected.length) return;
+        const next = [...images, ...selected];
+        if (next.length > 4 || next.reduce((total, image) => total + image.size, 0) > 3_670_016) {
+            setAttachmentError('添付画像は4枚まで、合計 3.5 MiB 以下にしてください。');
+            return;
+        }
+        if (selected.some((image) => !['image/jpeg', 'image/png', 'image/webp'].includes(image.type))) {
+            setAttachmentError('JPEG、PNG、WebP の画像を選択してください。');
+            return;
+        }
+        setAttachmentError('');
+        setImages(next);
+        setExpanded(true);
+    }
 
     function onSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault();
-        const form = event.currentTarget;
-        const data = new FormData(form);
-        const image = data.get('images[]');
-        if (!(image instanceof File) || !image.size) data.delete('images[]');
+        if (!canPost) return;
+        const data = new FormData();
+        data.set('body', body);
+        images.forEach((image) => data.append('images[]', image));
         run(async () => {
             await submit('/posts', csrf, data, '投稿できませんでした。');
-            form.reset();
+            setBody('');
+            setImages([]);
+            setAttachmentError('');
+            setExpanded(false);
             if (window.location.search) router.visit('/');
             else router.reload();
         });
@@ -119,19 +157,61 @@ export function Composer({ csrf }: Pick<SharedProps, 'csrf'>) {
 
     return (
         <section className="composer" aria-label="新規投稿">
-            <Button type="button" variant="outline" size="sm" onClick={signOut} disabled={busy}>ログアウト</Button>
-            <form className="owner-form" onSubmit={onSubmit}>
-                <label>
-                    投稿本文
-                    <textarea name="body" rows={3} placeholder="いまどうしてる？" />
-                </label>
-                <label>
-                    画像（最大4枚、合計 3.5 MiB まで）
-                    <input name="images[]" type="file" accept="image/jpeg,image/png,image/webp" multiple />
-                </label>
-                <Button disabled={busy}>投稿する</Button>
+            <Avatar className="composer-avatar" aria-hidden="true"><AvatarFallback>な</AvatarFallback></Avatar>
+            <form className="composer-form" onSubmit={onSubmit} aria-busy={busy}>
+                <div className="composer-account">
+                    <span><strong>なべ</strong> <span>@nabe</span></span>
+                    <Button className="composer-signout" type="button" variant="outline" size="sm" onClick={signOut} disabled={busy}>ログアウト</Button>
+                </div>
+                <textarea ref={textarea} name="body" rows={2} aria-label="投稿本文" placeholder="いまどうしてる？"
+                    value={body} disabled={busy} onFocus={() => setExpanded(true)} onChange={(event) => setBody(event.currentTarget.value)}
+                    aria-invalid={length > 2000} aria-describedby={length > 2000 ? 'composer-length' : undefined} />
+                {images.length > 0 && <div className="composer-previews" data-count={images.length} aria-label="添付画像のプレビュー">
+                    {images.map((image, index) => <ComposerImage key={index} file={image} index={index} disabled={busy} onRemove={() => {
+                        setImages(images.filter((_, current) => current !== index));
+                        setAttachmentError('');
+                    }} />)}
+                </div>}
+                {expanded && <p className="composer-visibility"><Globe2 aria-hidden="true" />すべてのユーザーに公開</p>}
+                {(attachmentError || error) && <p className="composer-error" role="alert">{attachmentError || error}</p>}
+                <div className="composer-toolbar">
+                    <input ref={fileInput} hidden type="file" aria-label="画像を添付" aria-describedby="composer-image-help"
+                        accept="image/jpeg,image/png,image/webp" multiple disabled={busy || images.length === 4} onChange={addImages} />
+                    <Button className="composer-image-button" type="button" variant="outline" aria-label="画像を追加" aria-describedby="composer-image-help"
+                        title="画像を追加（最大4枚）" disabled={busy || images.length === 4} onClick={() => fileInput.current?.click()}>
+                        <ImagePlus aria-hidden="true" />
+                    </Button>
+                    <span id="composer-image-help" className="sr-only">JPEG、PNG、WebP、最大4枚、合計 3.5 MiB まで</span>
+                    <div className="composer-submit">
+                        {length > 0 && <span id="composer-length" className="composer-length" data-over={length > 2000} role="status" aria-label={`残り${2000 - length}文字`}>
+                            <svg className="composer-progress" viewBox="0 0 24 24" aria-hidden="true">
+                                <circle className="composer-progress-track" cx="12" cy="12" r="10" />
+                                <circle cx="12" cy="12" r="10" pathLength="100" strokeDasharray={`${Math.min(length / 2000, 1) * 100} 100`} />
+                            </svg>
+                            {length >= 1900 && <span>{2000 - length}</span>}
+                        </span>}
+                        <Button className="composer-post" disabled={!canPost}>
+                            {busy && <LoaderCircle className="composer-spinner" aria-hidden="true" />}{busy ? '送信中…' : 'ポストする'}
+                        </Button>
+                    </div>
+                </div>
             </form>
-            {error && <p role="alert">{error}</p>}
         </section>
     );
+}
+
+function ComposerImage({ file, index, disabled, onRemove }: { file: File; index: number; disabled: boolean; onRemove: () => void }) {
+    const [url, setUrl] = useState('');
+    useEffect(() => {
+        const preview = URL.createObjectURL(file);
+        setUrl(preview);
+        return () => URL.revokeObjectURL(preview);
+    }, [file]);
+
+    return <div className="composer-preview">
+        {url && <img src={url} alt={`添付予定の画像 ${index + 1}`} />}
+        <Button className="composer-remove" type="button" aria-label={`画像 ${index + 1} を削除`} disabled={disabled} onClick={onRemove}>
+            <X aria-hidden="true" />
+        </Button>
+    </div>;
 }
