@@ -11,7 +11,7 @@ export default defineConfig({
         outDir: 'public/build',
         emptyOutDir: true,
         rollupOptions: {
-            input: 'resources/js/app.jsx',
+            input: 'resources/js/app.tsx',
         },
     },
 });

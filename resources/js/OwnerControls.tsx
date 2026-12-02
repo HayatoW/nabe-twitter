@@ -1,9 +1,17 @@
-import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
-import { useState } from 'react';
+import {
+    startAuthentication,
+    startRegistration,
+    type PublicKeyCredentialCreationOptionsJSON,
+    type PublicKeyCredentialRequestOptionsJSON,
+} from '@simplewebauthn/browser';
+import { useState, type SubmitEvent } from 'react';
 import { router } from '@inertiajs/react';
 import { Button } from './Button';
+import type { LoginProps, SharedProps } from './page-props';
 
-async function submit(path, csrf, payload, fallback) {
+type PasskeyChallenge<T> = { id: string; options: { publicKey: T } };
+
+async function submit<T = unknown>(path: string, csrf: string, payload: FormData | object, fallback: string): Promise<T | undefined> {
     const multipart = payload instanceof FormData;
     const response = await fetch(path, {
         method: 'POST',
@@ -15,22 +23,33 @@ async function submit(path, csrf, payload, fallback) {
         body: multipart ? payload : JSON.stringify(payload),
     });
     if (!response.ok) {
-        const error = await response.json().catch(() => null);
-        throw new Error(error?.message ?? fallback);
+        const error: unknown = await response.json().catch(() => null);
+        const message = error && typeof error === 'object' && 'message' in error ? error.message : undefined;
+        throw new Error(typeof message === 'string' ? message : fallback);
     }
-    if (response.status !== 204) return response.json();
+    if (response.status !== 204) return (await response.json()) as T;
+}
+
+async function completePasskey<T>(path: string, csrf: string, payload: object, fallback: string, getCredential: (optionsJSON: T) => Promise<object>) {
+    const challenge = await submit<PasskeyChallenge<T>>(path + '/options', csrf, payload, fallback);
+    if (!challenge) throw new Error(fallback);
+    const { id, options } = challenge;
+    const credential = await getCredential(options.publicKey);
+    await submit(path + '/finish', csrf, { id, credential }, fallback);
 }
 
 function useAction() {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    async function run(action) {
+    async function run(action: () => Promise<void>) {
         setError('');
         setBusy(true);
         try {
             await action();
         } catch (error) {
-            setError(error.name === 'NotAllowedError' ? 'パスキーの操作がキャンセルされたか、時間切れになりました。' : error.message);
+            setError(error instanceof Error
+                ? (error.name === 'NotAllowedError' ? 'パスキーの操作がキャンセルされたか、時間切れになりました。' : error.message)
+                : '操作に失敗しました。');
         } finally {
             setBusy(false);
         }
@@ -38,21 +57,24 @@ function useAction() {
     return { busy, error, run };
 }
 
-export function OwnerAccess({ enrolled, csrf }) {
+export function OwnerAccess({ enrolled, csrf }: Pick<LoginProps, 'enrolled' | 'csrf'>) {
     const { busy, error, run } = useAction();
 
-    function onSubmit(event) {
+    function onSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault();
         const token = new FormData(event.currentTarget).get('token');
         run(async () => {
-            const action = enrolled ? 'sign-in' : 'setup';
-            const path = '/owner/passkey/' + action;
-            const fallback = enrolled ? 'ログインできませんでした。' : 'パスキーを登録できませんでした。';
-            const { id, options } = await submit(path + '/options', csrf, enrolled ? {} : { token }, fallback);
-            const credential = enrolled
-                ? await startAuthentication({ optionsJSON: options.publicKey })
-                : await startRegistration({ optionsJSON: options.publicKey });
-            await submit(path + '/finish', csrf, { id, credential }, fallback);
+            if (enrolled) {
+                await completePasskey<PublicKeyCredentialRequestOptionsJSON>(
+                    '/owner/passkey/sign-in', csrf, {}, 'ログインできませんでした。',
+                    (optionsJSON) => startAuthentication({ optionsJSON }),
+                );
+            } else {
+                await completePasskey<PublicKeyCredentialCreationOptionsJSON>(
+                    '/owner/passkey/setup', csrf, { token }, 'パスキーを登録できませんでした。',
+                    (optionsJSON) => startRegistration({ optionsJSON }),
+                );
+            }
             window.location.assign('/');
         });
     }
@@ -71,14 +93,15 @@ export function OwnerAccess({ enrolled, csrf }) {
     );
 }
 
-export function Composer({ csrf }) {
+export function Composer({ csrf }: Pick<SharedProps, 'csrf'>) {
     const { busy, error, run } = useAction();
 
-    function onSubmit(event) {
+    function onSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault();
         const form = event.currentTarget;
         const data = new FormData(form);
-        if (!data.get('images[]')?.size) data.delete('images[]');
+        const image = data.get('images[]');
+        if (!(image instanceof File) || !image.size) data.delete('images[]');
         run(async () => {
             await submit('/posts', csrf, data, '投稿できませんでした。');
             form.reset();

@@ -1,11 +1,14 @@
-export async function withMonitoring(dsn, app) {
+import type { ReactElement } from 'react';
+import type { SharedProps } from './page-props';
+
+export async function withMonitoring(dsn: SharedProps['sentryDsn'], app: ReactElement) {
     if (!dsn) return app;
 
     try {
         const Sentry = await import('@sentry/react');
         Sentry.init({
             dsn,
-            sendDefaultPii: false,
+            dataCollection: { userInfo: false },
             defaultIntegrations: false,
             integrations: [
                 Sentry.globalHandlersIntegration(),
