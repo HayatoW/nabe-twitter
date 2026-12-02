@@ -1,3 +1,4 @@
+use crate::origin::{self, PathRule, SchemeRule, UrlRules, UsernameRule};
 use laravel::{Error, config::Env};
 use sentry::{ClientInitGuard, ClientOptions, Level, protocol::Event, types::Dsn};
 use url::Url;
@@ -23,11 +24,12 @@ pub(crate) fn init(env: &Env) -> Option<ClientInitGuard> {
 pub(crate) fn frontend_dsn(env: &Env) -> Option<String> {
     let raw = env.get::<String>("SENTRY_FRONTEND_DSN")?;
     let url = Url::parse(&raw).ok()?;
-    if raw.parse::<Dsn>().is_err()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
+    let rules = UrlRules {
+        scheme: SchemeRule::Unchecked,
+        path: PathRule::Unchecked,
+        username: UsernameRule::Allowed,
+    };
+    if raw.parse::<Dsn>().is_err() || !origin::conforms(&url, &rules) {
         return None;
     }
     Some(raw)
