@@ -23,8 +23,52 @@ use serde_json::json;
 use uuid::Uuid;
 
 const PAGE_SIZE: i64 = 20;
+// 投稿の上限値はここが唯一の定義。DB 側の制約（supabase/migrations）も同じ値にそろえる。
+const MAX_BODY_CHARS: usize = 2000;
 const MAX_IMAGES: usize = 4;
-const MAX_UPLOAD_BYTES: u64 = 3_670_016;
+const BYTES_PER_MIB: u64 = 1024 * 1024;
+// 3.5 MiB。Vercel のリクエスト上限に合わせている。
+const MAX_UPLOAD_BYTES: u64 = 7 * BYTES_PER_MIB / 2;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PostLimits {
+    max_body_chars: usize,
+    max_images: usize,
+    max_upload_bytes: u64,
+}
+
+const POST_LIMITS: PostLimits = PostLimits {
+    max_body_chars: MAX_BODY_CHARS,
+    max_images: MAX_IMAGES,
+    max_upload_bytes: MAX_UPLOAD_BYTES,
+};
+
+fn with_thousands_separators(number: usize) -> String {
+    let digits = number.to_string();
+    let mut grouped = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+fn body_limit_message() -> String {
+    format!(
+        "投稿本文は {} 文字以内で入力してください。",
+        with_thousands_separators(MAX_BODY_CHARS)
+    )
+}
+
+fn image_limit_message() -> String {
+    format!(
+        "添付画像は{MAX_IMAGES}枚まで、合計 {} MiB 以下にしてください。",
+        MAX_UPLOAD_BYTES as f64 / BYTES_PER_MIB as f64
+    )
+}
 
 #[derive(Deserialize)]
 pub(crate) struct TimelineQuery {
@@ -96,7 +140,7 @@ pub(crate) async fn timeline(
     discussion::decorate_posts(&mut db, &mut posts, &viewer).await?;
     Ok(inertia.render(
         "Timeline",
-        props! { "posts" => posts, "older" => older, "owner" => viewer.owner },
+        props! { "posts" => posts, "older" => older, "owner" => viewer.owner, "limits" => POST_LIMITS },
     ))
 }
 
@@ -173,19 +217,13 @@ pub(crate) async fn create(
             "本文を入力するか、画像を添付してください。",
         ));
     }
-    if body.chars().count() > 2000 {
-        return Err(abort_with(
-            422,
-            "投稿本文は 2,000 文字以内で入力してください。",
-        ));
+    if body.chars().count() > MAX_BODY_CHARS {
+        return Err(abort_with(422, body_limit_message()));
     }
     if files.len() > MAX_IMAGES
         || files.iter().map(UploadedFile::size).sum::<u64>() > MAX_UPLOAD_BYTES
     {
-        return Err(abort_with(
-            422,
-            "添付画像は4枚まで、合計 3.5 MiB 以下にしてください。",
-        ));
+        return Err(abort_with(422, image_limit_message()));
     }
     let mut pictures = Vec::new();
     for file in files {
@@ -229,4 +267,32 @@ async fn insert_post(id: Uuid, body: &str, keys: &[String]) -> Result<()> {
         .execute(&mut *db)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upload_limit_is_three_and_a_half_mebibytes() {
+        assert_eq!(MAX_UPLOAD_BYTES, 3_670_016);
+    }
+
+    #[test]
+    fn limit_messages_are_built_from_the_constants() {
+        assert_eq!(
+            body_limit_message(),
+            "投稿本文は 2,000 文字以内で入力してください。"
+        );
+        assert_eq!(
+            image_limit_message(),
+            "添付画像は4枚まで、合計 3.5 MiB 以下にしてください。"
+        );
+    }
+
+    #[test]
+    fn thousands_separators_group_three_digits() {
+        assert_eq!(with_thousands_separators(999), "999");
+        assert_eq!(with_thousands_separators(1_234_567), "1,234,567");
+    }
 }

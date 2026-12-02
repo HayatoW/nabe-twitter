@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use laravel::{Error, config::Env};
 use sentry::{ClientInitGuard, ClientOptions, Level, protocol::Event, types::Dsn};
 use url::Url;
@@ -21,16 +23,26 @@ pub(crate) fn init(env: &Env) -> Option<ClientInitGuard> {
 }
 
 pub(crate) fn frontend_dsn(env: &Env) -> Option<String> {
-    let raw = env.get::<String>("SENTRY_FRONTEND_DSN")?;
-    let url = Url::parse(&raw).ok()?;
-    if raw.parse::<Dsn>().is_err()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
+    let raw = env
+        .get::<String>("SENTRY_FRONTEND_DSN")
+        .filter(|dsn| !dsn.is_empty())?;
+    if !is_public_dsn(&raw) {
+        eprintln!(
+            "SENTRY_FRONTEND_DSN の形式が正しくないか、公開できない情報を含むため、フロントエンドから Sentry への送信を無効にしました。"
+        );
         return None;
     }
     Some(raw)
+}
+
+fn is_public_dsn(raw: &str) -> bool {
+    let Ok(url) = Url::parse(raw) else {
+        return false;
+    };
+    raw.parse::<Dsn>().is_ok()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
 }
 
 pub(crate) fn report(error: &Error) {
@@ -52,6 +64,22 @@ pub(crate) fn report(error: &Error) {
     });
 }
 
+/// 失敗の原因を標準エラー出力に残す。Sentry には送らない。
+pub(crate) fn log_cause(context: &str, cause: impl Display) {
+    eprintln!("{context}: {cause}");
+}
+
+/// `map_err` 用。原因を `log_cause` で残してから、利用者向けのエラーを返す。
+pub(crate) fn logged<E: Display>(
+    context: &str,
+    error: impl FnOnce() -> Error,
+) -> impl FnOnce(E) -> Error {
+    move |cause| {
+        log_cause(context, cause);
+        error()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -67,6 +95,7 @@ mod tests {
             "not-a-dsn",
             "https://public:private@example.invalid/123",
             "https://public@example.invalid/123?token=value",
+            "https://public@example.invalid/123#fragment",
         ] {
             assert!(frontend_dsn(&Env::from_iter([("SENTRY_FRONTEND_DSN", dsn)])).is_none());
         }
@@ -96,5 +125,13 @@ mod tests {
         assert!(!event.message.as_deref().unwrap().contains("詳細情報"));
         assert!(event.request.is_none());
         assert!(event.user.is_none());
+    }
+
+    #[test]
+    fn logging_a_cause_keeps_the_user_facing_error() {
+        let line = line!() + 1;
+        let error = logged("テスト", || laravel::abort_with(502, "利用者向け"))("原因");
+        assert_eq!(error.status().as_u16(), 502);
+        assert_eq!(error.location().unwrap().line(), line);
     }
 }
