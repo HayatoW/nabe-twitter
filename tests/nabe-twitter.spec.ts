@@ -105,10 +105,39 @@ test('only the owner can enroll and publish; posts and images are public', async
     await expect(publicPage.locator('a[href="/login"]')).toHaveCount(0);
     await expect(publicPage.getByText(text)).toBeVisible();
     await expect.poll(() => publicPage.getByRole('img', { name: '添付画像 1' }).evaluate((img) => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBe(320);
+    const postUrl = publicPage.url();
+    const firstImage = await publicPage.getByRole('img', { name: '添付画像 1' }).getAttribute('src');
+    expect(firstImage).toMatch(/^https?:\/\/[^/]+\/storage\/v1\/object\/public\/post-images\/[^/]+\/0\.png$/);
+    const imageResponse = await guest.request.get(postUrl);
+    expect(imageResponse.ok()).toBeTruthy();
+    const imageHead = (await imageResponse.text()).split('</head>')[0];
+    expect(imageHead).toContain(`<meta property="og:title" content="${text}">`);
+    expect(imageHead).toContain(`<meta property="og:description" content="${text}">`);
+    expect(imageHead).toContain('<meta property="og:site_name" content="nabe-twitter">');
+    expect(imageHead).toContain(`<meta property="og:url" content="${postUrl}">`);
+    expect(imageHead).toContain('<meta property="og:type" content="article">');
+    expect(imageHead).toContain(`<meta property="og:image" content="${firstImage}">`);
+    expect(imageHead.match(/property="og:image"/g)).toHaveLength(1);
+    expect(imageHead).toContain('<meta name="twitter:card" content="summary_large_image">');
     await publicPage.screenshot({ path: test.info().outputPath('public-post.png') });
     await publicPage.reload();
     await expect(publicPage.getByText(text)).toBeVisible();
     await publicPage.getByRole('link', { name: 'タイムラインに戻る' }).click();
     await expect(publicPage.getByRole('heading', { name: 'タイムライン' })).toBeVisible();
+
+    const plainPost = await context.request.post('/posts', {
+        multipart: { body: `"&<>\n${'鍋'.repeat(160)}` },
+        headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await csrfFor(context) },
+    });
+    expect(plainPost.ok()).toBeTruthy();
+    const { id } = await plainPost.json() as { id: string };
+    const plainResponse = await guest.request.get(`/posts/${id}`);
+    expect(plainResponse.ok()).toBeTruthy();
+    const plainHead = (await plainResponse.text()).split('</head>')[0];
+    const escapedPrefix = '&quot;&amp;&lt;&gt; ';
+    expect(plainHead).toContain(`<meta property="og:title" content="${escapedPrefix}${'鍋'.repeat(64)}…">`);
+    expect(plainHead).toContain(`<meta property="og:description" content="${escapedPrefix}${'鍋'.repeat(154)}…">`);
+    expect(plainHead).not.toContain('property="og:image"');
+    expect(plainHead).toContain('<meta name="twitter:card" content="summary">');
     await guest.close();
 });
