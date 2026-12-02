@@ -31,7 +31,7 @@ test('only the owner can enroll and publish; posts and images are public', async
 
     const context = page.context();
     const guest = await browser.newContext({ baseURL: test.info().project.use.baseURL, colorScheme: 'dark' });
-    const guestHeaders = { Accept: 'application/json', 'X-XSRF-TOKEN': await csrfFor(guest) };
+    let guestHeaders = { Accept: 'application/json', 'X-XSRF-TOKEN': await csrfFor(guest) };
     const setup = '/owner/passkey/setup/options';
     expect((await guest.request.get('/signup')).status()).toBe(404);
     expect((await guest.request.post('/posts', { multipart: { body: 'Guest post' }, headers: guestHeaders })).status()).toBe(401);
@@ -173,6 +173,15 @@ test('only the owner can enroll and publish; posts and images are public', async
     }
     await publicPage.reload();
     await expect(post.getByRole('button', { name: 'いいね 1件' })).toHaveAttribute('aria-pressed', 'true');
+    const browserCookie = (await guest.cookies()).find((cookie) => cookie.name === 'nabe_twitter_browser');
+    expect(browserCookie).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Lax' });
+    expect(browserCookie!.expires).toBeGreaterThan(Date.now() / 1000 + 390 * 24 * 60 * 60);
+    await guest.clearCookies({ name: /^(?!nabe_twitter_browser$).+/ });
+    expect((await guest.cookies()).map((cookie) => cookie.name)).toEqual(['nabe_twitter_browser']);
+    guestHeaders = { Accept: 'application/json', 'X-XSRF-TOKEN': await csrfFor(guest) };
+    await publicPage.reload();
+    await expect(post.getByRole('button', { name: 'いいね 1件' })).toHaveAttribute('aria-pressed', 'true');
+    expect((await guest.request.put(likePath, { headers: guestHeaders })).status()).toBe(204);
     await post.getByRole('button', { name: 'いいね 1件' }).click();
     await expect(like).toHaveAttribute('aria-pressed', 'false');
     await like.click();

@@ -13,13 +13,13 @@ use laravel::{
         http::Method,
     },
     container::Inject,
+    cookie::{Cookie, SameSite},
     db::{
         self,
         sqlx::{self, Acquire, PgConnection, Postgres, Row, postgres::PgRow},
     },
-    http::{NoContent, Request},
+    http::{NoContent, Request, Response},
     inertia::{Inertia, Page, props},
-    session::Session,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
@@ -27,25 +27,41 @@ use uuid::Uuid;
 
 const BROWSER_KEY: &str = "discussion.browser_key";
 const GUEST_VERIFIED: &str = "discussion.verified";
+const GUEST_COOKIE: &str = "nabe_twitter_browser";
 const PAGE_SIZE: i64 = 20;
 
-pub(crate) fn guest_verified(session: &Session) -> bool {
-    session.get::<bool>(GUEST_VERIFIED).unwrap_or(false)
+fn verified_browser(request: &Request) -> Option<Uuid> {
+    request
+        .cookie(GUEST_COOKIE)
+        .and_then(|key| key.parse().ok())
+        .or_else(|| {
+            let session = request.session().ok()?;
+            if session.get::<bool>(GUEST_VERIFIED)? {
+                session.get(BROWSER_KEY)
+            } else {
+                None
+            }
+        })
 }
 
-pub(crate) struct Viewer<'a> {
+pub(crate) fn guest_verified(request: &Request) -> bool {
+    verified_browser(request).is_some()
+}
+
+pub(crate) struct Viewer {
     pub(crate) owner: bool,
     key: Uuid,
-    session: &'a Session,
+    guest_verified: bool,
 }
 
-impl<'a> Viewer<'a> {
-    pub(crate) async fn resolve(auth: &Auth<Owner>, request: &'a Request) -> Result<Self> {
+impl Viewer {
+    pub(crate) async fn resolve(auth: &Auth<Owner>, request: &Request) -> Result<Self> {
         let session = request.session()?;
         let owner = auth.user().await?;
+        let remembered = verified_browser(request);
         let key = match &owner {
             Some(owner) => owner.auth_id(),
-            None => session.get(BROWSER_KEY).unwrap_or_else(|| {
+            None => remembered.unwrap_or_else(|| {
                 let mut digest = Sha256::new();
                 digest.update(b"nabe-twitter:guest-browser:");
                 digest.update(session.id());
@@ -56,17 +72,22 @@ impl<'a> Viewer<'a> {
         Ok(Self {
             owner: owner.is_some(),
             key,
-            session,
+            guest_verified: remembered.is_some(),
         })
     }
 
-    fn confirm_guest(&self, verified: bool) {
-        if !self.owner {
-            self.session.put(BROWSER_KEY, self.key);
-            if verified {
-                self.session.put(GUEST_VERIFIED, true);
-            }
+    fn remember_guest(&self, response: Response, verified: bool) -> Response {
+        if self.owner || !(verified || self.guest_verified) {
+            return response;
         }
+        response.with_cookie(
+            Cookie::new(GUEST_COOKIE, self.key.to_string())
+                .forever()
+                .path("/")
+                .secure(true)
+                .http_only(true)
+                .same_site(SameSite::Lax),
+        )
     }
 
     async fn proof(
@@ -81,7 +102,7 @@ impl<'a> Viewer<'a> {
         if turnstile.site_key().is_none() {
             return Err(turnstile::unavailable());
         }
-        if action == "like" && guest_verified(self.session) {
+        if action == "like" && self.guest_verified {
             return Ok(None);
         }
         turnstile.verify(token, action).await.map(Some)
@@ -117,7 +138,7 @@ fn activities(rows: Vec<ActivityRow>) -> std::collections::HashMap<Uuid, Activit
 pub(crate) async fn decorate_posts(
     db: &mut PgConnection,
     posts: &mut [posts::Post],
-    viewer: &Viewer<'_>,
+    viewer: &Viewer,
 ) -> Result<()> {
     let mut activity = post_activity(
         db,
@@ -262,7 +283,7 @@ pub(crate) async fn post_detail(
     db: &mut PgConnection,
     post: &mut posts::Post,
     query: ReplyQuery,
-    viewer: &Viewer<'_>,
+    viewer: &Viewer,
 ) -> Result<ReplyPage> {
     post.activity = post_activity(db, &[post.id], viewer.key)
         .await?
@@ -384,7 +405,7 @@ pub(crate) async fn post_like(
     auth: Auth<Owner>,
     turnstile: Inject<Turnstile>,
     request: Request,
-) -> Result<NoContent> {
+) -> Result<Response> {
     set_like(Target::Post, parse_id(&id)?, auth, &turnstile, request).await
 }
 
@@ -393,7 +414,7 @@ pub(crate) async fn reply_like(
     auth: Auth<Owner>,
     turnstile: Inject<Turnstile>,
     request: Request,
-) -> Result<NoContent> {
+) -> Result<Response> {
     set_like(Target::Reply, parse_id(&id)?, auth, &turnstile, request).await
 }
 
@@ -403,7 +424,7 @@ async fn set_like(
     auth: Auth<Owner>,
     turnstile: &Turnstile,
     request: Request,
-) -> Result<NoContent> {
+) -> Result<Response> {
     let input: LikeInput = if request.content().is_none_or(|bytes| bytes.is_empty()) {
         LikeInput::default()
     } else {
@@ -429,8 +450,7 @@ async fn set_like(
         )
         .await?;
     tx.commit().await?;
-    viewer.confirm_guest(proof.is_some());
-    Ok(NoContent)
+    Ok(viewer.remember_guest(Response::new(NoContent), proof.is_some()))
 }
 
 #[derive(Deserialize)]
@@ -461,7 +481,7 @@ fn reply_text(input: &NewReply, owner: bool) -> Result<(&str, Option<&str>)> {
 }
 
 #[derive(Serialize)]
-pub(crate) struct CreatedReply {
+struct CreatedReply {
     id: Uuid,
 }
 
@@ -470,7 +490,7 @@ pub(crate) async fn create_reply(
     auth: Auth<Owner>,
     turnstile: Inject<Turnstile>,
     request: Request,
-) -> Result<Json<CreatedReply>> {
+) -> Result<Response> {
     let post = parse_id(&id)?;
     let input: NewReply = json_body(&request)?;
     let viewer = Viewer::resolve(&auth, &request).await?;
@@ -513,8 +533,7 @@ pub(crate) async fn create_reply(
     ).bind(id).bind(post).bind(input.parent_reply_id).bind(if viewer.owner { "owner" } else { "guest" })
         .bind(browser).bind(name).bind(body).execute(&mut *tx).await?;
     tx.commit().await?;
-    viewer.confirm_guest(proof.is_some());
-    Ok(Json(CreatedReply { id }))
+    Ok(viewer.remember_guest(Response::new(Json(CreatedReply { id })), proof.is_some()))
 }
 
 pub(crate) async fn hide_reply(

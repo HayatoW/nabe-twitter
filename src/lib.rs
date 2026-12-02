@@ -35,7 +35,7 @@ impl inertia::Middleware for SharedProps {
             "csrf" => session.token(),
             "sentryDsn" => self.sentry_dsn.clone(),
             "turnstileSiteKey" => self.turnstile_site_key.clone(),
-            "guestVerified" => discussion::guest_verified(session),
+            "guestVerified" => discussion::guest_verified(request),
             "ownerIdentity" => OWNER_IDENTITY,
         })
     }
