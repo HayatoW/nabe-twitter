@@ -12,6 +12,7 @@ export default defineConfig({
     use: {
         baseURL,
         browserName: 'chromium',
+        colorScheme: 'dark',
         launchOptions: process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {},
     },
 });

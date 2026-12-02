@@ -1,21 +1,21 @@
 import { Head, Link } from '@inertiajs/react';
-import { Composer, OwnerAccess } from '../OwnerControls';
+import { Composer } from '../OwnerControls';
 import PostCard from '../PostCard';
+import FeedLayout from '../FeedLayout';
 
-export default function Timeline({ csrf, posts, older, owner, enrolled }) {
+export default function Timeline({ csrf, posts, older, owner }) {
     return (
-        <main>
+        <FeedLayout title="タイムライン">
             <Head title="nabe-twitter" />
-            <h1>nabe-twitter</h1>
-            {owner ? <Composer csrf={csrf} /> : <OwnerAccess enrolled={enrolled} csrf={csrf} />}
-            <h2>タイムライン</h2>
+            <div className="feed-tab"><span>投稿</span></div>
+            {owner && <Composer csrf={csrf} />}
             {posts.length
                 ? posts.map((post) => <PostCard key={post.id} post={post} permalink />)
-                : <p>まだ投稿がありません。</p>}
-            <nav aria-label="タイムラインのページ移動">
+                : <p className="feed-empty">まだ投稿がありません。</p>}
+            {(older || location.search) && <nav className="pagination" aria-label="タイムラインのページ移動">
                 {older && <Link href={'/?before=' + older}>以前の投稿</Link>}
                 {location.search && <Link href="/">最新の投稿</Link>}
-            </nav>
-        </main>
+            </nav>}
+        </FeedLayout>
     );
 }

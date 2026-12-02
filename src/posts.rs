@@ -1,5 +1,5 @@
 use crate::{
-    passkeys::{self, Owner},
+    passkeys::Owner,
     storage::{Images, Picture},
 };
 use laravel::{
@@ -70,10 +70,9 @@ pub(crate) async fn timeline(
         .map(|row| post(row, &images))
         .collect();
     let owner = auth.user().await?.is_some();
-    let enrolled = owner || passkeys::enrolled().await?;
     Ok(inertia.render(
         "Timeline",
-        props! { "posts" => posts, "older" => older, "owner" => owner, "enrolled" => enrolled },
+        props! { "posts" => posts, "older" => older, "owner" => owner },
     ))
 }
 

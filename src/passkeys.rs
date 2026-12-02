@@ -10,6 +10,7 @@ use laravel::{
     },
     hash::PasswordHash,
     http::{NoContent, Request},
+    inertia::{Inertia, Page, props},
     session::Session,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -178,6 +179,12 @@ pub(crate) async fn enrolled() -> Result<bool> {
 #[derive(Deserialize)]
 struct SetupToken {
     token: String,
+}
+
+pub(crate) async fn login(auth: Auth<Owner>, inertia: Inertia) -> Result<Page> {
+    let owner = auth.user().await?.is_some();
+    let enrolled = owner || enrolled().await?;
+    Ok(inertia.render("Login", props! { "enrolled" => enrolled, "owner" => owner }))
 }
 
 #[derive(Serialize)]

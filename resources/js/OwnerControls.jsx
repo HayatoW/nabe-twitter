@@ -1,6 +1,7 @@
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { useState } from 'react';
 import { router } from '@inertiajs/react';
+import { Button } from './Button';
 
 async function submit(path, csrf, payload, fallback) {
     const multipart = payload instanceof FormData;
@@ -57,19 +58,16 @@ export function OwnerAccess({ enrolled, csrf }) {
     }
 
     return (
-        <details>
-            <summary>投稿者メニュー</summary>
-            <form onSubmit={onSubmit}>
-                {!enrolled && (
-                    <label>
-                        セットアップトークン
-                        <input name="token" type="password" autoComplete="off" required />
-                    </label>
-                )}
-                <button disabled={busy}>{enrolled ? 'パスキーでログイン' : 'パスキーを登録'}</button>
-                {error && <p role="alert">{error}</p>}
-            </form>
-        </details>
+        <form className="owner-form" onSubmit={onSubmit}>
+            {!enrolled && (
+                <label>
+                    セットアップトークン
+                    <input name="token" type="password" autoComplete="off" required />
+                </label>
+            )}
+            <Button disabled={busy}>{enrolled ? 'パスキーでログイン' : 'パスキーを登録'}</Button>
+            {error && <p role="alert">{error}</p>}
+        </form>
     );
 }
 
@@ -97,18 +95,18 @@ export function Composer({ csrf }) {
     }
 
     return (
-        <section aria-label="新規投稿">
-            <button type="button" onClick={signOut} disabled={busy}>ログアウト</button>
-            <form onSubmit={onSubmit}>
+        <section className="composer" aria-label="新規投稿">
+            <Button type="button" variant="outline" size="sm" onClick={signOut} disabled={busy}>ログアウト</Button>
+            <form className="owner-form" onSubmit={onSubmit}>
                 <label>
                     投稿本文
-                    <textarea name="body" rows={4} />
+                    <textarea name="body" rows={3} placeholder="いまどうしてる？" />
                 </label>
                 <label>
                     画像（最大4枚、合計 3.5 MiB まで）
                     <input name="images[]" type="file" accept="image/jpeg,image/png,image/webp" multiple />
                 </label>
-                <button disabled={busy}>投稿する</button>
+                <Button disabled={busy}>投稿する</Button>
             </form>
             {error && <p role="alert">{error}</p>}
         </section>

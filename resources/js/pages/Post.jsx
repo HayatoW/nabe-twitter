@@ -1,13 +1,12 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import PostCard from '../PostCard';
+import FeedLayout from '../FeedLayout';
 
 export default function Post({ post }) {
     return (
-        <main>
+        <FeedLayout title="投稿">
             <Head title="投稿 · nabe-twitter" />
-            <p><Link href="/">タイムラインに戻る</Link></p>
-            <h1>投稿</h1>
             <PostCard post={post} />
-        </main>
+        </FeedLayout>
     );
 }

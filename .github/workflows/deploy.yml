@@ -1,0 +1,44 @@
+name: 本番デプロイ
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nabe-twitter-production
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Supabase の設定とマイグレーションを適用
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_PROJECT_REF: ybbhgrypbbdaecdxpohf
+        run: |
+          : "${SUPABASE_ACCESS_TOKEN:?}" "${SUPABASE_DB_PASSWORD:?}"
+          npx --yes supabase@3.5.0 link --project-ref "$SUPABASE_PROJECT_REF"
+          npx --yes supabase@3.5.0 config push --remote="$SUPABASE_PROJECT_REF" --yes
+          npx --yes supabase@3.5.0 db push --remote="$SUPABASE_PROJECT_REF" --yes
+      - name: Vercel に本番デプロイ
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          : "${VERCEL_TOKEN:?}" "${VERCEL_ORG_ID:?}" "${VERCEL_PROJECT_ID:?}"
+          test "$VERCEL_ORG_ID" = team_y8ZblVDoviMjbcWwnAZwKEDI
+          test "$VERCEL_PROJECT_ID" = prj_SFgoi9phUFXmqVDLoIKUKB4AVOT0
+          npx --yes vercel@68.2.0 deploy --prod --yes --scope irreversible --archive=tgz

@@ -54,6 +54,7 @@ fn configure(builder: ApplicationBuilder) -> ApplicationBuilder {
         .with_routing(|routing, _| {
             routing.web(|route| {
                 route.get("/", posts::timeline);
+                route.get("/login", passkeys::login);
                 route.get("/posts/{id}", posts::show);
                 route.post("/posts", posts::create).middleware(Authenticate);
                 route.post("/owner/passkey/setup/options", passkeys::start_setup);
