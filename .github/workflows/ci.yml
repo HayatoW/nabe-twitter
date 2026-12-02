@@ -22,5 +22,9 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
+      - run: npx --yes supabase@3.5.0 db start
+      - run: npm run types:supabase
+      - run: git diff --exit-code -- resources/js/types/database.ts
       - run: npm run lint
+      - run: npm run typecheck
       - run: npm run build

@@ -61,7 +61,7 @@ Chromium の仮想認証器とローカルの Supabase データベースおよ�
 
 ### GitHub 連携による本番デプロイ
 
-PR では GitHub Actions が Rust のテスト、フロントエンドの lint とビルドを実行します。本番デプロイには Vercel と Supabase の公式 GitHub 連携を使い、Actions シークレットは不要です。
+PR では GitHub Actions が Rust のテスト、フロントエンドの lint、TypeScript の型チェック、ビルドに加え、Supabase の生成型がマイグレーションと一致することを確認します。本番デプロイには Vercel と Supabase の公式 GitHub 連携を使い、Actions シークレットは不要です。
 
 Dependabot は Cargo、npm、Docker、GitHub Actions の依存関係を毎週確認し、更新 PR を作成します。
 
@@ -82,7 +82,17 @@ Vercel と Supabase は独立してデプロイするため、実行順序は保
 
 ## フロントエンド
 
-Inertia + React で X 風のタイムラインを表示します。アバターは [UI SDK](https://ui-sdk.dev)、ボタンは [shadcn/ui](https://ui.shadcn.com) のコンポーネントを元にしています。配色は OS のダーク／ライト設定に従います。`npm run lint` で [shadcn-ui/lint](https://github.com/shadcn-ui/lint) を実行します。
+Inertia + React と TypeScript（strict モード）で X 風のタイムラインを表示します。アバターは [UI SDK](https://ui-sdk.dev)、ボタンは [shadcn/ui](https://ui.shadcn.com) のコンポーネントを元にしています。配色は OS のダーク／ライト設定に従います。`npm run lint` で [shadcn-ui/lint](https://github.com/shadcn-ui/lint)、`npm run typecheck` で型チェックを実行します。
+
+### Supabase の型生成
+
+マイグレーションを変更したら、ローカル DB に反映したうえで `npm run types:supabase` を実行し、生成された `resources/js/types/database.ts` をマイグレーションと一緒にコミットしてください。型生成はローカルの `nabe_twitter` スキーマを参照し、本番 DB には接続しません。
+
+```sh
+npx supabase@3.5.0 db start
+npx supabase@3.5.0 db push
+npm run types:supabase
+```
 
 ## ライセンス
 
