@@ -39,7 +39,7 @@ Chromium の仮想認証器とローカルの Supabase データベースおよ�
 ## Vercel Hobby と Supabase へのデプロイ
 
 1. 専用の Supabase プロジェクトを作成します。このリポジトリで `npx supabase@3.5.0 login`、`npx supabase@3.5.0 link --project-ref <ref>`、`npx supabase@3.5.0 config push --remote=<ref>`、`npx supabase@3.5.0 db push --remote=<ref>` の順に実行します。`<ref>` は本番のプロジェクト参照 ID です。`db push` で `--remote` を省略するとローカル DB が対象になります。データベース、Storage バケット、ローカルサービスの設定は `supabase/config.toml` および SQL マイグレーションで管理します。アプリのテーブルは Supabase の公開 REST API に公開しません。画像は公開 URL で閲覧でき、未認証のアップロードは禁止です。Supabase Auth は使用しません。
-2. このリポジトリを Vercel Hobby プロジェクトに取り込み、プリセットに **Container** を指定します。ルートの `Dockerfile` が React のアセットと Laravel Rust サーバーをビルドします。デプロイする前に、次の本番用環境変数を設定してください。
+2. 専用の Vercel Hobby プロジェクトでプリセットに **Container** を指定します。ルートの `Dockerfile` が React のアセットと Laravel Rust サーバーをビルドします。デプロイする前に、次の本番用環境変数を設定してください。
 
    | 変数 | 値 |
    | --- | --- |
@@ -59,9 +59,18 @@ Chromium の仮想認証器とローカルの Supabase データベースおよ�
 
 認証情報は Git にコミットしたり、React のバンドルに含めたりしないでください。
 
-### GitHub Actions
+### GitHub 連携による本番デプロイ
 
-PR では Rust のテスト、フロントエンドの lint とビルドを実行します。`main` への push では同じチェックの後、このアプリ専用の本番 Supabase プロジェクトに設定とマイグレーション（Storage バケットを含む）を適用し、Vercel CLI で本番デプロイします。GitHub リポジトリの Actions シークレットに `SUPABASE_ACCESS_TOKEN`、`SUPABASE_DB_PASSWORD`、`VERCEL_TOKEN`、`VERCEL_ORG_ID`、`VERCEL_PROJECT_ID` を設定してください。
+PR では GitHub Actions が Rust のテスト、フロントエンドの lint とビルドを実行します。本番デプロイには Vercel と Supabase の公式 GitHub 連携を使い、Actions シークレットは不要です。
+
+連携は、本番に反映してよいアプリのコードが `main` に入ってから設定してください。
+
+- **Vercel:** 既存の [nabe-twitter の Settings → Git](https://vercel.com/irreversible/nabe-twitter/settings/git) で **Connect Git Repository** を選びます。求められた場合は GitHub で Vercel アプリに `HayatoW/nabe-twitter` のアクセスを許可し、そのリポジトリを接続してください。**Settings → Environments → Production** で本番ブランチを `main` にします。ルートの `vercel.json` と `Dockerfile` を使い、Git 連携では `main` のみをデプロイします。
+- **Supabase:** 既存の [nabe-twitter の Project Settings → Integrations](https://supabase.com/dashboard/project/ybbhgrypbbdaecdxpohf/settings/integrations) で **Authorize GitHub** を選びます。GitHub で Supabase に `HayatoW/nabe-twitter` のアクセスを許可し、そのリポジトリを選択してください。**Working directory** は `.`、**Deploy to production** はオン、**Automatic branching** はオフにして **Enable integration** を押します。無料プランでも `main` の本番デプロイは利用できます。
+
+Supabase 連携は `supabase/migrations/` の未適用マイグレーションを実行します。`post-images` バケットの定義は SQL マイグレーションに含まれるため、別途作成する必要はありません。本番の Auth や API の設定は既定では同期されません。それらを変更する場合は `supabase/config.toml` を更新し、上記の手順で `config push --remote=<ref>` を実行してください。
+
+Vercel と Supabase は独立してデプロイするため、実行順序は保証されません。アプリが新しい DB スキーマに依存する変更は、先に後方互換のマイグレーションを適用してください。
 
 ## Sentry にエラーを送信する（任意）
 
