@@ -6,6 +6,8 @@ use laravel::{Result, abort_with, config::Env};
 use reqwest::{Client, redirect::Policy};
 use url::Url;
 
+use crate::monitoring::{log_cause, logged};
+
 const STORAGE_PATH: &str = "/storage/v1/object";
 const BUCKET: &str = "post-images";
 
@@ -38,12 +40,21 @@ impl Images {
             })?;
         let service_role = env
             .get::<String>("SUPABASE_SERVICE_ROLE_KEY")
-            .unwrap_or_default();
+            .filter(|key| !key.is_empty())
+            .ok_or_else(|| {
+                abort_with(
+                    500,
+                    "SUPABASE_SERVICE_ROLE_KEY に Supabase の service_role キーを設定してください。",
+                )
+            })?;
         let http = Client::builder()
             .timeout(Duration::from_secs(15))
             .redirect(Policy::none())
             .build()
-            .map_err(|_| storage_error())?;
+            .map_err(logged(
+                "Supabase Storage 用 HTTP クライアントの構築に失敗",
+                storage_error,
+            ))?;
         Ok(Self {
             url,
             service_role,
@@ -56,9 +67,6 @@ impl Images {
     }
 
     pub(crate) async fn upload(&self, key: &str, image: Picture) -> Result<()> {
-        if self.service_role.is_empty() {
-            return Err(storage_error());
-        }
         let response = self
             .http
             .post(self.object_url(&format!("{BUCKET}/{key}")))
@@ -68,21 +76,37 @@ impl Images {
             .body(image.bytes)
             .send()
             .await
-            .map_err(|_| storage_error())?;
+            .map_err(logged(
+                &format!("投稿画像 {key} の Supabase Storage への送信に失敗"),
+                storage_error,
+            ))?;
         if !response.status().is_success() {
+            log_cause(
+                &format!("Supabase Storage が投稿画像 {key} の保存を拒否"),
+                response.status(),
+            );
             return Err(storage_error());
         }
         Ok(())
     }
 
+    /// ベストエフォートで削除する。失敗は記録するだけで、呼び出し元には返さない。
     pub(crate) async fn remove(&self, key: &str) {
-        let _ = self
+        let context = format!("投稿画像 {key} の削除に失敗");
+        match self
             .http
             .delete(self.object_url(&format!("{BUCKET}/{key}")))
             .bearer_auth(&self.service_role)
             .header("apikey", &self.service_role)
             .send()
-            .await;
+            .await
+        {
+            Ok(response) if !response.status().is_success() => {
+                log_cause(&context, response.status());
+            }
+            Ok(_) => {}
+            Err(error) => log_cause(&context, error),
+        }
     }
 
     fn object_url(&self, object: &str) -> Url {
@@ -130,5 +154,27 @@ impl Picture {
             mime,
             extension,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_service_role_key_is_required_at_startup() {
+        let url = ("SUPABASE_URL", "http://localhost:54321");
+        for env in [
+            Env::from_iter([url]),
+            Env::from_iter([url, ("SUPABASE_SERVICE_ROLE_KEY", "")]),
+        ] {
+            let Err(error) = Images::from_env(&env) else {
+                panic!("expected a missing key to be rejected")
+            };
+            assert_eq!(error.status().as_u16(), 500);
+        }
+        assert!(
+            Images::from_env(&Env::from_iter([url, ("SUPABASE_SERVICE_ROLE_KEY", "key")])).is_ok()
+        );
     }
 }

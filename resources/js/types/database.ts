@@ -33,6 +33,52 @@ export type Database = {
                   Relationships: [
 
                   ]
+                },"post_likes": {
+                  Row: {
+                    "browser_key": string,"created_at": string,"liked_by_owner": boolean,"post_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "browser_key": string,"created_at"?: string,"liked_by_owner"?: boolean,"post_id": string
+                  }
+                  Update: {
+                    "browser_key"?: string,"created_at"?: string,"liked_by_owner"?: boolean,"post_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "post_likes_post_id_fkey"
+      columns: ["post_id"]
+isOneToOne: false
+      referencedRelation: "posts"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"post_replies": {
+                  Row: {
+                    "author_kind": string,"body": string,"browser_key": string | null,"created_at": string,"display_name": string | null,"hidden_at": string | null,"id": string,"parent_reply_id": string | null,"post_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_kind"?: string,"body": string,"browser_key"?: string | null,"created_at"?: string,"display_name"?: string | null,"hidden_at"?: string | null,"id": string,"parent_reply_id"?: string | null,"post_id": string
+                  }
+                  Update: {
+                    "author_kind"?: string,"body"?: string,"browser_key"?: string | null,"created_at"?: string,"display_name"?: string | null,"hidden_at"?: string | null,"id"?: string,"parent_reply_id"?: string | null,"post_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "post_replies_post_id_fkey"
+      columns: ["post_id"]
+isOneToOne: false
+      referencedRelation: "posts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "post_replies_post_id_parent_reply_id_fkey"
+      columns: ["post_id","parent_reply_id"]
+isOneToOne: false
+      referencedRelation: "post_replies"
+      referencedColumns: ["post_id","id"]
+    }
+                  ]
                 },"posts": {
                   Row: {
                     "body": string,"created_at": string,"id": string,"image_keys": (string)[]
@@ -47,6 +93,26 @@ export type Database = {
                   Relationships: [
 
                   ]
+                },"reply_likes": {
+                  Row: {
+                    "browser_key": string,"created_at": string,"liked_by_owner": boolean,"reply_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "browser_key": string,"created_at"?: string,"liked_by_owner"?: boolean,"reply_id": string
+                  }
+                  Update: {
+                    "browser_key"?: string,"created_at"?: string,"liked_by_owner"?: boolean,"reply_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "reply_likes_reply_id_fkey"
+      columns: ["reply_id"]
+isOneToOne: false
+      referencedRelation: "post_replies"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"sessions": {
                   Row: {
                     "id": string,"ip_address": string | null,"last_activity": string,"payload": string,"user_agent": string | null,"user_id": string | null
@@ -57,6 +123,20 @@ export type Database = {
                   }
                   Update: {
                     "id"?: string,"ip_address"?: string | null,"last_activity"?: string,"payload"?: string,"user_agent"?: string | null,"user_id"?: string | null
+                  }
+                  Relationships: [
+
+                  ]
+                },"turnstile_claims": {
+                  Row: {
+                    "created_at": string,"token_digest": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"token_digest": string
+                  }
+                  Update: {
+                    "created_at"?: string,"token_digest"?: string
                   }
                   Relationships: [
 

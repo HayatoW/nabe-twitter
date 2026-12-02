@@ -1,4 +1,5 @@
 use crate::{
+    discussion::{self, Activity, ReplyQuery, Viewer},
     passkeys::Owner,
     storage::{Images, Picture},
 };
@@ -12,7 +13,7 @@ use laravel::{
     container::Inject,
     db::{
         self,
-        sqlx::{self, Postgres},
+        sqlx::{self, PgConnection, Postgres},
     },
     http::{Request, UploadedFile},
     inertia::{Inertia, Page, props},
@@ -22,8 +23,52 @@ use serde_json::json;
 use uuid::Uuid;
 
 const PAGE_SIZE: i64 = 20;
+// 投稿の上限値はここが唯一の定義。DB 側の制約（supabase/migrations）も同じ値にそろえる。
+const MAX_BODY_CHARS: usize = 2000;
 const MAX_IMAGES: usize = 4;
-const MAX_UPLOAD_BYTES: u64 = 3_670_016;
+const BYTES_PER_MIB: u64 = 1024 * 1024;
+// 3.5 MiB。Vercel のリクエスト上限に合わせている。
+const MAX_UPLOAD_BYTES: u64 = 7 * BYTES_PER_MIB / 2;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PostLimits {
+    max_body_chars: usize,
+    max_images: usize,
+    max_upload_bytes: u64,
+}
+
+const POST_LIMITS: PostLimits = PostLimits {
+    max_body_chars: MAX_BODY_CHARS,
+    max_images: MAX_IMAGES,
+    max_upload_bytes: MAX_UPLOAD_BYTES,
+};
+
+fn with_thousands_separators(number: usize) -> String {
+    let digits = number.to_string();
+    let mut grouped = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+fn body_limit_message() -> String {
+    format!(
+        "投稿本文は {} 文字以内で入力してください。",
+        with_thousands_separators(MAX_BODY_CHARS)
+    )
+}
+
+fn image_limit_message() -> String {
+    format!(
+        "添付画像は{MAX_IMAGES}枚まで、合計 {} MiB 以下にしてください。",
+        MAX_UPLOAD_BYTES as f64 / BYTES_PER_MIB as f64
+    )
+}
 
 #[derive(Deserialize)]
 pub(crate) struct TimelineQuery {
@@ -31,11 +76,12 @@ pub(crate) struct TimelineQuery {
 }
 
 #[derive(Serialize)]
-struct Post {
-    id: Uuid,
+pub(crate) struct Post {
+    pub(crate) id: Uuid,
     body: String,
     images: Vec<String>,
     created_at: String,
+    pub(crate) activity: Activity,
 }
 
 type PostRow = (Uuid, String, Vec<String>, String);
@@ -46,6 +92,7 @@ fn post((id, body, keys, created_at): PostRow, images: &Images) -> Post {
         body,
         created_at,
         images: keys.iter().map(|key| images.public_url(key)).collect(),
+        activity: Activity::default(),
     }
 }
 
@@ -65,7 +112,9 @@ pub(crate) async fn timeline(
     auth: Auth<Owner>,
     images: Inject<Images>,
     inertia: Inertia,
+    request: Request,
 ) -> Result<Page> {
+    let viewer = Viewer::resolve(&auth, &request).await?;
     let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
     let rows: Vec<PostRow> = sqlx::query_as(
         "select id, body, image_keys, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
@@ -74,33 +123,33 @@ pub(crate) async fn timeline(
          order by created_at desc, id desc limit $2",
     )
         .bind(query.before).bind(PAGE_SIZE + 1).fetch_all(&mut *db).await?;
-    drop(db);
     let older = (rows.len() > PAGE_SIZE as usize).then(|| rows[PAGE_SIZE as usize - 1].0);
-    let posts: Vec<_> = rows
+    let mut posts: Vec<_> = rows
         .into_iter()
         .take(PAGE_SIZE as usize)
         .map(|row| post(row, &images))
         .collect();
-    let owner = auth.user().await?.is_some();
+    discussion::decorate_posts(&mut db, &mut posts, &viewer).await?;
     Ok(inertia.render(
         "Timeline",
-        props! { "posts" => posts, "older" => older, "owner" => owner },
+        props! { "posts" => posts, "older" => older, "owner" => viewer.owner, "limits" => POST_LIMITS },
     ))
 }
 
 pub(crate) async fn show(
     Path(id): Path<String>,
+    Query(query): Query<ReplyQuery>,
+    auth: Auth<Owner>,
     images: Inject<Images>,
     inertia: Inertia,
+    request: Request,
 ) -> Result<Page> {
     let id = id.parse::<Uuid>().map_err(|_| abort(404))?;
+    let viewer = Viewer::resolve(&auth, &request).await?;
     let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
-    let row: PostRow = sqlx::query_as(
-        "select id, body, image_keys, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
-         from nabe_twitter.posts where id = $1",
-    )
-        .bind(id).fetch_optional(&mut *db).await?.ok_or_else(|| abort(404))?;
-    let post = post(row, &images);
+    let mut post = load(&mut db, id, &images).await?;
+    let replies = discussion::post_detail(&mut db, &mut post, query, &viewer).await?;
+    drop(db);
     let body = post.body.split_whitespace().collect::<Vec<_>>().join(" ");
     let title = if body.is_empty() {
         "投稿 · nabe-twitter".to_owned()
@@ -114,8 +163,17 @@ pub(crate) async fn show(
         "path": format!("/posts/{}", post.id),
     });
     Ok(inertia
-        .render("Post", props! { "post" => post })
+        .render("Post", props! { "post" => post, "replies" => replies, "owner" => viewer.owner })
         .with_view_data("post_social", social))
+}
+
+pub(crate) async fn load(db: &mut PgConnection, id: Uuid, images: &Images) -> Result<Post> {
+    let row: PostRow = sqlx::query_as(
+        "select id, body, image_keys, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+         from nabe_twitter.posts where id = $1",
+    )
+        .bind(id).fetch_optional(db).await?.ok_or_else(|| abort(404))?;
+    Ok(post(row, images))
 }
 
 #[laravel::input]
@@ -147,19 +205,13 @@ pub(crate) async fn create(
             "本文を入力するか、画像を添付してください。",
         ));
     }
-    if body.chars().count() > 2000 {
-        return Err(abort_with(
-            422,
-            "投稿本文は 2,000 文字以内で入力してください。",
-        ));
+    if body.chars().count() > MAX_BODY_CHARS {
+        return Err(abort_with(422, body_limit_message()));
     }
     if files.len() > MAX_IMAGES
         || files.iter().map(UploadedFile::size).sum::<u64>() > MAX_UPLOAD_BYTES
     {
-        return Err(abort_with(
-            422,
-            "添付画像は4枚まで、合計 3.5 MiB 以下にしてください。",
-        ));
+        return Err(abort_with(422, image_limit_message()));
     }
     let mut pictures = Vec::new();
     for file in files {
@@ -201,4 +253,32 @@ async fn insert_post(id: Uuid, body: &str, keys: &[String]) -> Result<()> {
         .execute(&mut *db)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upload_limit_is_three_and_a_half_mebibytes() {
+        assert_eq!(MAX_UPLOAD_BYTES, 3_670_016);
+    }
+
+    #[test]
+    fn limit_messages_are_built_from_the_constants() {
+        assert_eq!(
+            body_limit_message(),
+            "投稿本文は 2,000 文字以内で入力してください。"
+        );
+        assert_eq!(
+            image_limit_message(),
+            "添付画像は4枚まで、合計 3.5 MiB 以下にしてください。"
+        );
+    }
+
+    #[test]
+    fn thousands_separators_group_three_digits() {
+        assert_eq!(with_thousands_separators(999), "999");
+        assert_eq!(with_thousands_separators(1_234_567), "1,234,567");
+    }
 }
