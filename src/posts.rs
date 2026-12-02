@@ -86,7 +86,7 @@ pub(crate) struct Post {
 
 type PostRow = (Uuid, String, Vec<String>, String);
 
-// A literal rather than a `const` so `concat!` can keep each query a `&'static str`.
+// `concat!` で各クエリを `&'static str` のまま保てるよう、`const` ではなくリテラルに展開するマクロにしている。
 macro_rules! post_columns {
     () => {
         "id, body, image_keys, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')"
