@@ -1,0 +1,11 @@
+body { margin: 0; font: 1rem/1.5 system-ui, sans-serif; }
+main { max-width: 42rem; margin: auto; padding: 1rem; }
+article { border-top: 1px solid #bbb; padding: 1rem 0; }
+article img { display: block; max-width: 100%; height: auto; margin-top: .5rem; }
+.post-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+form, form label { display: grid; gap: .5rem; justify-items: start; }
+form { margin: .5rem 0; }
+form label { width: 100%; }
+textarea { box-sizing: border-box; width: 100%; }
+input, textarea, button { font: inherit; max-width: 100%; }
+nav { display: flex; gap: 1rem; }

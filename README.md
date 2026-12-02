@@ -2,4 +2,61 @@
 
 [![Built by Devin](https://raw.githubusercontent.com/club-cog/built-by-devin/main/badges/built-by-devin.svg)](https://devin.ai)
 
-A Twitter where only Hayato can post, built with Laravel Rust
+Hayato だけが投稿できる公開タイムラインです。タイムラインと個別の投稿は、アカウントなしで閲覧できます。投稿者の認証にはパスキーを使用します。一般ユーザー登録、下書き、RSS はありません。
+
+## ローカルでの起動
+
+Rust 1.99 以上、Node.js 24 LTS、Docker、[Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) が必要です。リポジトリのルートで実行してください。
+
+```sh
+npm ci
+npm run build
+npx supabase@3.5.0 start
+cp .env.example .env
+```
+
+`npx supabase@3.5.0 status -o env` の出力を確認し、`.env` の `DATABASE_URL` に `DB_URL`、`SUPABASE_URL` に `API_URL`、`SUPABASE_SERVICE_ROLE_KEY` に `SERVICE_ROLE_KEY` を設定してください。`APP_KEY` には `base64:` に続けて `openssl rand -base64 32` の出力を設定し、`OWNER_SETUP_TOKEN` には `openssl rand -hex 32` で別の値を生成して設定してください。
+
+```sh
+cargo run --locked
+```
+
+[http://localhost:8000](http://localhost:8000) を開いてください（`127.0.0.1` ではパスキーを登録できません）。**投稿者メニュー**でセットアップトークンを入力し、パスキーを登録してください。トークンが設定されたままでも、初回の登録が成功すると以降の登録はデータベースで拒否されます。初回設定後はトークンを削除してください。パスワード、バックアップコード、公開の復旧手段はないため、登録したパスキーを利用できる状態で保管してください。
+
+投稿にはテキストと最大4枚の画像（JPEG、PNG、WebP）を添付できます。テキストのみ、画像のみの投稿も可能です。Vercel のリクエスト上限に合わせて、画像の合計サイズは 3.5 MiB までです。Inertia + React の2画面は、デザイン確定まで最低限のスタイルにとどめています。
+
+### ブラウザテスト
+
+投稿者が未登録の新しい**ローカル**データベースを使ってください。ローカルのデータを消去してよい場合に限り、`npx supabase@3.5.0 db reset --local` で初期化できます。アプリを起動した状態で実行します。
+
+```sh
+npx playwright install chromium
+E2E_OWNER_SETUP_TOKEN='<ローカルのセットアップトークン>' npm run test:e2e
+```
+
+Chromium の仮想認証器とローカルの Supabase データベースおよび Storage を使います。未認証ユーザーによる投稿の拒否、パスキーの初回登録と再登録の拒否、ログアウトとログイン、および画像付き投稿を未認証の閲覧者が両画面で読めることを確認します。
+
+## Vercel Hobby と Supabase へのデプロイ
+
+1. 専用の Supabase プロジェクトを作成します。このリポジトリで `npx supabase@3.5.0 login`、`npx supabase@3.5.0 link --project-ref <ref>`、`npx supabase@3.5.0 config push`、`npx supabase@3.5.0 db push` の順に実行します。データベース、Storage バケット、ローカルサービスの設定は `supabase/config.toml` および SQL マイグレーションで管理します。アプリのテーブルは Supabase の公開 REST API に公開しません。画像は公開 URL で閲覧でき、未認証のアップロードは禁止です。Supabase Auth は使用しません。
+2. このリポジトリを Vercel Hobby プロジェクトに取り込み、プリセットに **Container** を指定します。ルートの `Dockerfile` が React のアセットと Laravel Rust サーバーをビルドします。デプロイする前に、次の本番用環境変数を設定してください。
+
+   | 変数 | 値 |
+   | --- | --- |
+   | `PORT` | `8080` |
+   | `APP_NAME` | `nabe-twitter` |
+   | `APP_URL` | 固定の本番 HTTPS オリジン（例: `https://nabe-twitter.vercel.app`） |
+   | `APP_KEY` | 上記の方法で新しく生成した本番専用の `base64:` キー |
+   | `DB_CONNECTION` | `postgres` |
+   | `DATABASE_URL` | Supabase の **Session mode** プーラーの接続文字列（ポート 5432、`sslmode=require` を指定） |
+   | `SUPABASE_URL` | プロジェクトの HTTPS API URL |
+   | `SUPABASE_SERVICE_ROLE_KEY` | プロジェクトのサーバー専用の従来型 `service_role` JWT |
+   | `OWNER_SETUP_TOKEN` | 新しく生成した本番専用のランダムトークン |
+
+3. デプロイ後は `APP_URL` に指定した URL からアクセスし、投稿者のパスキーを登録してください。登録後は Vercel からセットアップトークンを削除し、再デプロイしてください。プレビューデプロイには本番の認証情報を設定しないでください。パスキーは本番ホスト名にひも付くため、登録前にホスト名を決めてください。
+
+認証情報は Git にコミットしたり、React のバンドルに含めたりしないでください。
+
+## ライセンス
+
+[MIT ライセンス](LICENSE)で公開しています。
