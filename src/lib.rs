@@ -11,6 +11,15 @@ use laravel::{
     http::Request,
     inertia::{self, Props},
 };
+use serde::Serialize;
+
+#[derive(Clone, Copy, Serialize)]
+struct OwnerIdentity {
+    name: &'static str,
+    handle: &'static str,
+}
+
+const OWNER_IDENTITY: OwnerIdentity = OwnerIdentity { name: "なべ", handle: "@nabe" };
 
 struct SharedProps {
     sentry_dsn: Option<String>,
@@ -21,6 +30,7 @@ impl inertia::Middleware for SharedProps {
         Ok(inertia::props! {
             "csrf" => request.session()?.token(),
             "sentryDsn" => self.sentry_dsn.clone(),
+            "ownerIdentity" => OWNER_IDENTITY,
         })
     }
 }

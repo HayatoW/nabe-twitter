@@ -214,7 +214,9 @@ pub(crate) async fn start_setup(
     let owner_id = Uuid::new_v4();
     let (options, registration) = passkeys
         .verifier
-        .start_passkey_registration(owner_id, "hayato", "Hayato", None)
+        .start_passkey_registration(
+            owner_id, crate::OWNER_IDENTITY.handle.trim_start_matches('@'), crate::OWNER_IDENTITY.name, None,
+        )
         .map_err(logged("パスキー登録の開始に失敗", || {
             abort_with(500, "パスキーの登録を開始できませんでした。")
         }))?;
