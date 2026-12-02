@@ -28,6 +28,11 @@ export type TimelineProps = SharedProps & {
     posts: PostData[];
     older: PostRow['id'] | null;
     owner: boolean;
+    limits: {
+        maxBodyChars: number;
+        maxImages: number;
+        maxUploadBytes: number;
+    };
 };
 
 export type PostProps = SharedProps & {

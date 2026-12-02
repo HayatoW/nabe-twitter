@@ -6,7 +6,11 @@ async function openComposer(page: Page, owner = true) {
     const entry = manifest['resources/js/app.tsx'];
     const inertiaPage = {
         component: 'Timeline', url: '/', version: 'composer-test',
-        props: { csrf: 'composer-test-csrf', sentryDsn: null, posts: [], older: null, owner },
+        props: {
+            csrf: 'composer-test-csrf', sentryDsn: null, posts: [], older: null, owner,
+            // src/posts.rs の POST_LIMITS と同じ値
+            limits: { maxBodyChars: 2000, maxImages: 4, maxUploadBytes: 3_670_016 },
+        },
     };
     await page.route(/^http:\/\/localhost:4173\/$/, async (route) => {
         if (route.request().headers()['x-inertia']) {
