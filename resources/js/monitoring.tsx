@@ -27,7 +27,8 @@ export async function withMonitoring(dsn: SharedProps['sentryDsn'], app: ReactEl
                 {app}
             </Sentry.ErrorBoundary>
         );
-    } catch {
+    } catch (error) {
+        console.warn('Sentry を読み込めなかったため、フロントエンドのエラー送信を無効にしました。', error);
         return app;
     }
 }

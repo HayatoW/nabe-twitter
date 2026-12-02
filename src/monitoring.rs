@@ -21,16 +21,26 @@ pub(crate) fn init(env: &Env) -> Option<ClientInitGuard> {
 }
 
 pub(crate) fn frontend_dsn(env: &Env) -> Option<String> {
-    let raw = env.get::<String>("SENTRY_FRONTEND_DSN")?;
-    let url = Url::parse(&raw).ok()?;
-    if raw.parse::<Dsn>().is_err()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
+    let raw = env
+        .get::<String>("SENTRY_FRONTEND_DSN")
+        .filter(|dsn| !dsn.is_empty())?;
+    if !is_public_dsn(&raw) {
+        eprintln!(
+            "SENTRY_FRONTEND_DSN の形式が正しくないか、公開できない情報を含むため、フロントエンドから Sentry への送信を無効にしました。"
+        );
         return None;
     }
     Some(raw)
+}
+
+fn is_public_dsn(raw: &str) -> bool {
+    let Ok(url) = Url::parse(raw) else {
+        return false;
+    };
+    raw.parse::<Dsn>().is_ok()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
 }
 
 pub(crate) fn report(error: &Error) {
@@ -67,6 +77,7 @@ mod tests {
             "not-a-dsn",
             "https://public:private@example.invalid/123",
             "https://public@example.invalid/123?token=value",
+            "https://public@example.invalid/123#fragment",
         ] {
             assert!(frontend_dsn(&Env::from_iter([("SENTRY_FRONTEND_DSN", dsn)])).is_none());
         }
