@@ -13,7 +13,7 @@ export default defineConfig({
     },
     webServer: {
         command: 'npm run build && npm exec vite preview -- --host 0.0.0.0 --port 4173 --strictPort',
-        url: 'http://localhost:4173/build/',
+        url: 'http://localhost:4173/build/manifest.json',
         reuseExistingServer: !process.env.CI,
     },
 });

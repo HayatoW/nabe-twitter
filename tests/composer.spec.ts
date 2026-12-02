@@ -12,11 +12,11 @@ async function openComposer(page: Page, owner = true) {
         if (route.request().headers()['x-inertia']) {
             await route.fulfill({ json: inertiaPage, headers: { 'X-Inertia': 'true' } });
         } else {
-            const data = JSON.stringify(inertiaPage).replaceAll('"', '&quot;');
+            const data = JSON.stringify(inertiaPage).replaceAll('<', '\\u003c');
             await route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="ja"><head>
                 <meta name="viewport" content="width=device-width, initial-scale=1">
                 ${entry.css.map((css) => `<link rel="stylesheet" href="/build/${css}">`).join('')}
-                </head><body><div id="app" data-page="${data}"></div>
+                </head><body><div id="app"></div><script type="application/json" data-page="app">${data}</script>
                 <script type="module" src="/build/${entry.file}"></script></body></html>` });
         }
     });
