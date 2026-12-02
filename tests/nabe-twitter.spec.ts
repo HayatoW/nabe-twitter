@@ -78,7 +78,7 @@ test('only the owner can enroll and publish; posts and images are public', async
     await expect(page.getByRole('button', { name: 'ポストする' })).toBeDisabled();
     const text = 'nabe-twitter の最初の投稿';
     await page.getByLabel('投稿本文').fill(text);
-    await page.getByLabel('画像').setInputFiles(await Promise.all([
+    await page.getByLabel('画像を添付', { exact: true }).setInputFiles(await Promise.all([
         sampleImage(page),
         sampleImage(page, 'second.png', ['#cfecdb', '#204f3c'], '画像のプレビュー'),
         sampleImage(page, 'third.png', ['#f6dfd6', '#6d382a'], '3 枚目の添付画像'),
