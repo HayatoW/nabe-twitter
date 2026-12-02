@@ -2,10 +2,11 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { Avatar, AvatarFallback } from '@ui-sdk/react/avatar';
 import type { MouseEvent } from 'react';
 import type { PostData, SharedProps } from './page-props';
+import DiscussionActions from './DiscussionActions';
 
 const dateFormat = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
 
-export default function PostCard({ post, permalink }: { post: PostData; permalink?: boolean }) {
+export default function PostCard({ post, owner, permalink }: { post: PostData; owner: boolean; permalink?: boolean }) {
     const { ownerIdentity } = usePage<SharedProps>().props;
     const href = '/posts/' + post.id;
     const date = <time dateTime={post.created_at}>{dateFormat.format(new Date(post.created_at))}</time>;
@@ -35,6 +36,7 @@ export default function PostCard({ post, permalink }: { post: PostData; permalin
                     ))}
                 </div>}
                 {!permalink && <div className="post-date">{date}</div>}
+                <DiscussionActions path={'/posts/' + post.id} activity={post.activity} owner={owner} />
             </div>
         </article>
     );

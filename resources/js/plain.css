@@ -49,6 +49,18 @@ a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px soli
 .image-grid[data-count="1"] img { height: auto; max-height: 460px; object-fit: contain; }
 .image-grid[data-count="3"] img:first-child { grid-row: span 2; }
 .pagination { display: flex; gap: 16px; padding: 16px; color: var(--color-primary); }
+.discussion-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin-top: 8px; color: var(--muted); }
+.discussion-action { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border-radius: 999px; padding: 4px; }
+.discussion-action svg { width: 17px; height: 17px; }
+.discussion-action:focus-visible { outline: 2px solid var(--color-ring); }
+.discussion-action:not(:disabled):hover { color: var(--color-primary); background: var(--hover); }
+.discussion-like[aria-pressed="true"], .discussion-like:not(:disabled):hover { color: #f91880; }
+.discussion-like[aria-pressed="true"] svg { fill: currentColor; }
+.discussion-action:disabled { opacity: .6; cursor: not-allowed; }
+.discussion-owner-like, .reply-length { color: var(--muted); font-size: 13px; }
+.discussion-error { border-left: 3px solid #f4212e; padding-left: 8px; }
+.reply-form { padding: 16px; border-bottom: 1px solid var(--line); margin-top: 0; scroll-margin-top: 64px; }
+.reply-form > div:empty { display: none; }
 .composer { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 16px 16px 8px; border-bottom: 1px solid var(--line); }
 .composer-avatar { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #17334b; color: #a0d6ff; font-size: 17px; font-weight: 750; }
 .composer-form { min-width: 0; }

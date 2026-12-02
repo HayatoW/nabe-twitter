@@ -1,7 +1,9 @@
+mod discussion;
 mod monitoring;
 mod passkeys;
 mod posts;
 mod storage;
+mod turnstile;
 
 use laravel::{
     Application,
@@ -23,13 +25,17 @@ const OWNER_IDENTITY: OwnerIdentity = OwnerIdentity { name: "なべ", handle: "@
 
 struct SharedProps {
     sentry_dsn: Option<String>,
+    turnstile_site_key: Option<String>,
 }
 
 impl inertia::Middleware for SharedProps {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
+        let session = request.session()?;
         Ok(inertia::props! {
-            "csrf" => request.session()?.token(),
+            "csrf" => session.token(),
             "sentryDsn" => self.sentry_dsn.clone(),
+            "turnstileSiteKey" => self.turnstile_site_key.clone(),
+            "guestVerified" => discussion::guest_verified(request),
             "ownerIdentity" => OWNER_IDENTITY,
         })
     }
@@ -40,12 +46,16 @@ pub fn application() -> ApplicationBuilder {
 }
 
 fn configure(builder: ApplicationBuilder) -> ApplicationBuilder {
-    let sentry_dsn = monitoring::frontend_dsn(&Env::from_process());
+    let env = Env::from_process();
+    let sentry_dsn = monitoring::frontend_dsn(&env);
+    let turnstile = turnstile::Turnstile::from_env(&env);
+    let turnstile_site_key = turnstile.site_key().map(str::to_owned);
     builder
         .with_env("SESSION_DRIVER", "database")
         .with_env("SESSION_TABLE", "nabe_twitter.sessions")
         .with_env("SESSION_ENCRYPT", "true")
-        .with_services(|services| {
+        .with_services(move |services| {
+            services.instance(turnstile);
             services.instance(passkeys::Owners);
             services.singleton(|_| async { passkeys::Passkeys::from_env(&Env::from_process()) });
             services.singleton(|_| async { storage::Images::from_env(&Env::from_process()) });
@@ -58,7 +68,7 @@ fn configure(builder: ApplicationBuilder) -> ApplicationBuilder {
         })
         .with_middleware(move |middleware, _| {
             middleware.web(|web| {
-                web.append(inertia::middleware(SharedProps { sentry_dsn }));
+                web.append(inertia::middleware(SharedProps { sentry_dsn, turnstile_site_key }));
             });
         })
         .with_routing(|routing, _| {
@@ -67,6 +77,13 @@ fn configure(builder: ApplicationBuilder) -> ApplicationBuilder {
                 route.get("/login", passkeys::login);
                 route.get("/posts/{id}", posts::show);
                 route.post("/posts", posts::create).middleware(Authenticate);
+                route.put("/posts/{id}/like", discussion::post_like);
+                route.delete("/posts/{id}/like", discussion::post_like);
+                route.post("/posts/{id}/replies", discussion::create_reply);
+                route.get("/replies/{id}", discussion::reply_detail);
+                route.put("/replies/{id}/like", discussion::reply_like);
+                route.delete("/replies/{id}/like", discussion::reply_like);
+                route.delete("/replies/{id}", discussion::hide_reply).middleware(Authenticate);
                 route.post("/owner/passkey/setup/options", passkeys::start_setup);
                 route.post("/owner/passkey/setup/finish", passkeys::finish_setup);
                 route.post("/owner/passkey/sign-in/options", passkeys::start_sign_in);
