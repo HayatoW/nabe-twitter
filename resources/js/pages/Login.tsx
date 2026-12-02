@@ -1,8 +1,9 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft, Radio } from 'lucide-react';
 import { OwnerAccess } from '../OwnerControls';
+import type { LoginProps } from '../page-props';
 
-export default function Login({ csrf, enrolled, owner }) {
+export default function Login({ csrf, enrolled, owner }: LoginProps) {
     return (
         <main className="login-page">
             <Head title="ログイン · nabe-twitter" />

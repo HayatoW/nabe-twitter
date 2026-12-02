@@ -3,7 +3,24 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        {{ vite("resources/js/app.jsx") }}
+        <meta property="og:site_name" content="nabe-twitter">
+        {% if post_social %}
+        <meta property="og:title" content="{{ post_social.title }}">
+        {% if post_social.description %}
+        <meta property="og:description" content="{{ post_social.description }}">
+        {% endif %}
+        <meta property="og:type" content="article">
+        <meta property="og:url" content="{{ app_url }}{{ post_social.path }}">
+        {% if post_social.image %}
+        <meta property="og:image" content="{{ post_social.image }}">
+        <meta name="twitter:card" content="summary_large_image">
+        {% else %}
+        <meta name="twitter:card" content="summary">
+        {% endif %}
+        {% else %}
+        <meta property="og:title" content="nabe-twitter">
+        {% endif %}
+        {{ vite("resources/js/app.tsx") }}
         {{ inertia_head }}
     </head>
     <body>

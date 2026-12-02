@@ -1,11 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
-async function sampleImage(page, name = 'hello.png', colors = ['#e2efff', '#16375c'], label = 'nabe-twitter へようこそ') {
+async function sampleImage(page: Page, name = 'hello.png', colors: [string, string] = ['#e2efff', '#16375c'], label = 'nabe-twitter へようこそ') {
     const base64 = await page.evaluate(({ colors, label }) => {
         const canvas = document.createElement('canvas');
         canvas.width = 320;
         canvas.height = 180;
         const context = canvas.getContext('2d');
+        if (!context) throw new Error('Canvas 2D context is unavailable.');
         context.fillStyle = colors[0];
         context.fillRect(0, 0, 320, 180);
         context.fillStyle = colors[1];
@@ -16,12 +17,12 @@ async function sampleImage(page, name = 'hello.png', colors = ['#e2efff', '#1637
     return { name, mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') };
 }
 
-async function csrfFor(context) {
+async function csrfFor(context: BrowserContext) {
     const response = await context.request.get('/');
     expect(response.ok()).toBeTruthy();
     const cookie = (await context.cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN');
     expect(cookie).toBeDefined();
-    return decodeURIComponent(cookie.value);
+    return decodeURIComponent(cookie!.value);
 }
 
 test('only the owner can enroll and publish; posts and images are public', async ({ page, browser }) => {
@@ -85,7 +86,7 @@ test('only the owner can enroll and publish; posts and images are public', async
     ]));
     await page.getByRole('button', { name: '投稿する' }).click();
     await expect(page.getByText(text)).toBeVisible();
-    await expect.poll(() => page.getByRole('img', { name: '添付画像 1' }).evaluate((img) => img.naturalWidth)).toBe(320);
+    await expect.poll(() => page.getByRole('img', { name: '添付画像 1' }).evaluate((img) => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBe(320);
 
     const publicPage = await guest.newPage();
     await publicPage.goto('/');
@@ -94,7 +95,7 @@ test('only the owner can enroll and publish; posts and images are public', async
     await expect(publicPage.getByRole('complementary', { includeHidden: true })).toHaveCount(0);
     await expect(publicPage.getByRole('button', { name: '投稿する' })).toHaveCount(0);
     await expect(post.getByRole('img')).toHaveCount(3);
-    await expect.poll(() => post.getByRole('img', { name: '添付画像 1' }).evaluate((img) => img.naturalWidth)).toBe(320);
+    await expect.poll(() => post.getByRole('img', { name: '添付画像 1' }).evaluate((img) => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBe(320);
     await publicPage.screenshot({ path: test.info().outputPath('public-timeline.png') });
     await post.getByRole('link').click();
     await expect(publicPage).toHaveURL(/\/posts\/[\da-f-]+$/);
@@ -103,11 +104,40 @@ test('only the owner can enroll and publish; posts and images are public', async
     await expect(publicPage.getByText('投稿者メニュー')).toHaveCount(0);
     await expect(publicPage.locator('a[href="/login"]')).toHaveCount(0);
     await expect(publicPage.getByText(text)).toBeVisible();
-    await expect.poll(() => publicPage.getByRole('img', { name: '添付画像 1' }).evaluate((img) => img.naturalWidth)).toBe(320);
+    await expect.poll(() => publicPage.getByRole('img', { name: '添付画像 1' }).evaluate((img) => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBe(320);
+    const postUrl = publicPage.url();
+    const firstImage = await publicPage.getByRole('img', { name: '添付画像 1' }).getAttribute('src');
+    expect(firstImage).toMatch(/^https?:\/\/[^/]+\/storage\/v1\/object\/public\/post-images\/[^/]+\/0\.png$/);
+    const imageResponse = await guest.request.get(postUrl);
+    expect(imageResponse.ok()).toBeTruthy();
+    const imageHead = (await imageResponse.text()).split('</head>')[0];
+    expect(imageHead).toContain(`<meta property="og:title" content="${text}">`);
+    expect(imageHead).toContain(`<meta property="og:description" content="${text}">`);
+    expect(imageHead).toContain('<meta property="og:site_name" content="nabe-twitter">');
+    expect(imageHead).toContain(`<meta property="og:url" content="${postUrl}">`);
+    expect(imageHead).toContain('<meta property="og:type" content="article">');
+    expect(imageHead).toContain(`<meta property="og:image" content="${firstImage}">`);
+    expect(imageHead.match(/property="og:image"/g)).toHaveLength(1);
+    expect(imageHead).toContain('<meta name="twitter:card" content="summary_large_image">');
     await publicPage.screenshot({ path: test.info().outputPath('public-post.png') });
     await publicPage.reload();
     await expect(publicPage.getByText(text)).toBeVisible();
     await publicPage.getByRole('link', { name: 'タイムラインに戻る' }).click();
     await expect(publicPage.getByRole('heading', { name: 'タイムライン' })).toBeVisible();
+
+    const plainPost = await context.request.post('/posts', {
+        multipart: { body: `"&<>\n${'鍋'.repeat(160)}` },
+        headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await csrfFor(context) },
+    });
+    expect(plainPost.ok()).toBeTruthy();
+    const { id } = await plainPost.json() as { id: string };
+    const plainResponse = await guest.request.get(`/posts/${id}`);
+    expect(plainResponse.ok()).toBeTruthy();
+    const plainHead = (await plainResponse.text()).split('</head>')[0];
+    const escapedPrefix = '&quot;&amp;&lt;&gt; ';
+    expect(plainHead).toContain(`<meta property="og:title" content="${escapedPrefix}${'鍋'.repeat(64)}…">`);
+    expect(plainHead).toContain(`<meta property="og:description" content="${escapedPrefix}${'鍋'.repeat(154)}…">`);
+    expect(plainHead).not.toContain('property="og:image"');
+    expect(plainHead).toContain('<meta name="twitter:card" content="summary">');
     await guest.close();
 });

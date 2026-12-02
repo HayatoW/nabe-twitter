@@ -18,6 +18,7 @@ use laravel::{
     inertia::{Inertia, Page, props},
 };
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use uuid::Uuid;
 
 const PAGE_SIZE: i64 = 20;
@@ -46,6 +47,17 @@ fn post((id, body, keys, created_at): PostRow, images: &Images) -> Post {
         created_at,
         images: keys.iter().map(|key| images.public_url(key)).collect(),
     }
+}
+
+fn social_excerpt(text: &str, limit: usize) -> String {
+    let mut chars = text.chars();
+    let mut excerpt: String = chars.by_ref().take(limit).collect();
+    if chars.next().is_some() {
+        excerpt.pop();
+        excerpt.truncate(excerpt.trim_end().len());
+        excerpt.push('…');
+    }
+    excerpt
 }
 
 pub(crate) async fn timeline(
@@ -88,7 +100,22 @@ pub(crate) async fn show(
          from nabe_twitter.posts where id = $1",
     )
         .bind(id).fetch_optional(&mut *db).await?.ok_or_else(|| abort(404))?;
-    Ok(inertia.render("Post", props! { "post" => post(row, &images) }))
+    let post = post(row, &images);
+    let body = post.body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = if body.is_empty() {
+        "投稿 · nabe-twitter".to_owned()
+    } else {
+        social_excerpt(&body, 70)
+    };
+    let social = json!({
+        "title": title,
+        "description": social_excerpt(&body, 160),
+        "image": post.images.first(),
+        "path": format!("/posts/{}", post.id),
+    });
+    Ok(inertia
+        .render("Post", props! { "post" => post })
+        .with_view_data("post_social", social))
 }
 
 #[laravel::input]

@@ -1,9 +1,10 @@
 import { Link } from '@inertiajs/react';
 import { Avatar, AvatarFallback } from '@ui-sdk/react/avatar';
+import type { PostData } from './page-props';
 
 const dateFormat = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
 
-export default function PostCard({ post, permalink }) {
+export default function PostCard({ post, permalink }: { post: PostData; permalink?: boolean }) {
     const date = <time dateTime={post.created_at}>{dateFormat.format(new Date(post.created_at))}</time>;
     return (
         <article className="post-card" data-detail={!permalink}>

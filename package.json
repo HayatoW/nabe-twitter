@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
+    "types:supabase": "types=$(npx --yes supabase@3.5.0 gen types typescript --local --schema nabe_twitter) && printf '%s\\n' \"$types\" | sed 's/[[:blank:]]*$//' > resources/js/types/database.ts",
     "lint": "oxlint resources/js",
+    "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -24,9 +26,13 @@
     "@playwright/test": "^1.65.2",
     "@shadcn/lint": "^0.2.5",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "oxlint": "^1.96.0",
     "tailwindcss": "^4.3.5",
+    "typescript": "^6.0.3",
     "vite": "^8.4.1"
   }
 }
