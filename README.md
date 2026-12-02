@@ -63,6 +63,8 @@ Chromium の仮想認証器とローカルの Supabase データベースおよ�
 
 PR では GitHub Actions が Rust のテスト、フロントエンドの lint とビルドを実行します。本番デプロイには Vercel と Supabase の公式 GitHub 連携を使い、Actions シークレットは不要です。
 
+Dependabot は Cargo、npm、Docker、GitHub Actions の依存関係を毎週確認し、更新 PR を作成します。
+
 連携は、本番に反映してよいアプリのコードが `main` に入ってから設定してください。
 
 - **Vercel:** 既存の [nabe-twitter の Settings → Git](https://vercel.com/irreversible/nabe-twitter/settings/git) で **Connect Git Repository** を選びます。求められた場合は GitHub で Vercel アプリに `HayatoW/nabe-twitter` のアクセスを許可し、そのリポジトリを接続してください。**Settings → Environments → Production** で本番ブランチを `main` にします。ルートの `vercel.json` と `Dockerfile` を使い、Git 連携では `main` のみをデプロイします。
