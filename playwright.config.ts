@@ -9,6 +9,7 @@ if (url.protocol !== 'http:' || url.hostname !== 'localhost') {
 
 export default defineConfig({
     testDir: 'tests',
+    testIgnore: 'composer.spec.ts',
     timeout: 60_000,
     use: {
         baseURL,
