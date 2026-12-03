@@ -90,10 +90,23 @@ test('only the owner can enroll and publish; posts and images are public', async
     await expect(page.getByText(text)).toBeVisible();
     await expect.poll(() => page.getByRole('img', { name: '添付画像 1' }).evaluate((img) => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBe(320);
 
+    expect((await guest.request.post('/owner/avatar', { multipart: { image: await sampleImage(page) }, headers: guestHeaders })).status()).toBe(401);
+    const composerAvatar = page.locator('.composer-avatar');
+    await expect(composerAvatar).toHaveText('な');
+    await expect(page.getByRole('article').filter({ hasText: text }).locator('.post-avatar')).toHaveText('な');
+    await page.getByLabel('アバター画像を選択', { exact: true }).setInputFiles(await sampleImage(page, 'avatar.png', ['#f4c95d', '#3b2f0b'], 'なべ'));
+    await expect.poll(() => composerAvatar.locator('img').evaluate((img) => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBe(320);
+    const avatarUrl = await composerAvatar.locator('img').getAttribute('src');
+    expect(avatarUrl).toMatch(/^https?:\/\/[^/]+\/storage\/v1\/object\/public\/post-images\/avatars\/[\da-f-]+\.png$/);
+    await expect(page.getByRole('article').filter({ hasText: text }).locator('.post-avatar img')).toHaveAttribute('src', avatarUrl!);
+    await page.screenshot({ path: test.info().outputPath('owner-avatar.png') });
+
     const publicPage = await guest.newPage();
     await publicPage.goto('/');
     const post = publicPage.getByRole('article').filter({ hasText: text });
     await expect(post).toBeVisible();
+    await expect.poll(() => post.locator('.post-avatar img').evaluate((img) => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBe(320);
+    await expect(publicPage.getByLabel('アバター画像を選択', { exact: true })).toHaveCount(0);
     await expect(post.getByText('なべ', { exact: true })).toBeVisible();
     await expect(post.getByText('@nabe', { exact: true })).toBeVisible();
     await expect(publicPage.getByRole('complementary', { includeHidden: true })).toHaveCount(0);
@@ -112,6 +125,10 @@ test('only the owner can enroll and publish; posts and images are public', async
     await expect(publicPage).toHaveURL('/');
     await publicPage.evaluate(() => window.getSelection()?.removeAllRanges());
     await post.click({ position: { x: 6, y: 6 } });
+    await expect(publicPage).toHaveURL(/\/posts\/[\da-f-]+$/);
+    await publicPage.getByRole('link', { name: 'タイムラインに戻る' }).click();
+    await expect(publicPage).toHaveURL('/');
+    await post.locator('.post-avatar img').click();
     await expect(publicPage).toHaveURL(/\/posts\/[\da-f-]+$/);
     await publicPage.getByRole('link', { name: 'タイムラインに戻る' }).click();
     await expect(publicPage).toHaveURL('/');
@@ -218,6 +235,9 @@ test('only the owner can enroll and publish; posts and images are public', async
     await publicPage.reload();
     await expect(publicReply.getByText('なべがいいね')).toBeVisible();
     await expect(publicPage.getByRole('region', { name: '返信一覧' }).getByText(ownerReply)).toBeVisible();
+    await expect(publicPage.getByRole('article').filter({ hasText: ownerReply }).locator('.post-avatar img')).toHaveAttribute('src', avatarUrl!);
+    await expect(publicReply.locator('.post-avatar img')).toHaveCount(0);
+    await publicPage.screenshot({ path: test.info().outputPath('reply-avatars.png') });
 
     const anotherGuest = await browser.newContext({ baseURL: test.info().project.use.baseURL });
     const anotherHeaders = { Accept: 'application/json', 'X-XSRF-TOKEN': await csrfFor(anotherGuest) };

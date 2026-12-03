@@ -215,7 +215,10 @@ pub(crate) async fn start_setup(
     let (options, registration) = passkeys
         .verifier
         .start_passkey_registration(
-            owner_id, crate::OWNER_IDENTITY.handle.trim_start_matches('@'), crate::OWNER_IDENTITY.name, None,
+            owner_id,
+            crate::OWNER_HANDLE.trim_start_matches('@'),
+            crate::OWNER_NAME,
+            None,
         )
         .map_err(logged("パスキー登録の開始に失敗", || {
             abort_with(500, "パスキーの登録を開始できませんでした。")

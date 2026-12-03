@@ -1,13 +1,19 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
+const timelinePost = {
+    id: '0ac42ffd-9504-4bbd-9e4e-acdbdbc64b32', body: 'アバターを変えました。', images: [], created_at: '2026-12-03T10:00:00.000000Z',
+    activity: { likes: 0, replies: 0, liked: false, liked_by_owner: false },
+};
+
 async function openComposer(page: Page, owner = true) {
     const manifest = JSON.parse(await readFile('public/build/manifest.json', 'utf8')) as Record<string, { file: string; css: string[] }>;
     const entry = manifest['resources/js/app.tsx'];
     const inertiaPage = {
         component: 'Timeline', url: '/', version: 'composer-test',
         props: {
-            csrf: 'composer-test-csrf', sentryDsn: null, posts: [], older: null, owner,
+            csrf: 'composer-test-csrf', sentryDsn: null, posts: [] as (typeof timelinePost)[], older: null, owner,
+            ownerIdentity: { name: 'なべ', handle: '@nabe', avatar: null as string | null },
             // src/posts.rs の POST_LIMITS と同じ値
             limits: { maxBodyChars: 2000, maxImages: 4, maxUploadBytes: 3_670_016 },
         },
@@ -17,7 +23,7 @@ async function openComposer(page: Page, owner = true) {
             await route.fulfill({ json: inertiaPage, headers: { 'X-Inertia': 'true' } });
         } else {
             const data = JSON.stringify(inertiaPage).replaceAll('<', '\\u003c');
-            await route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="ja"><head>
+            await route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html lang="ja"><head>
                 <meta name="viewport" content="width=device-width, initial-scale=1">
                 ${entry.css.map((css) => `<link rel="stylesheet" href="/build/${css}">`).join('')}
                 </head><body><div id="app"></div><script type="application/json" data-page="app">${data}</script>
@@ -26,6 +32,7 @@ async function openComposer(page: Page, owner = true) {
     });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'タイムライン' })).toBeVisible();
+    return inertiaPage;
 }
 
 async function image(page: Page, name = 'image.png', background = '#164e63') {
@@ -135,6 +142,52 @@ test('送信中の二重操作を防ぎ、成功時に本文と添付をリセ�
     await expect(page.getByRole('textbox')).toHaveValue('');
     await expect(page.getByRole('img')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'ポストする' })).toBeDisabled();
+});
+
+test('アバター画像を選ぶとアップロードし、投稿フォームと投稿に反映する', async ({ page }) => {
+    const inertiaPage = await openComposer(page);
+    const composer = page.getByRole('region', { name: '新規投稿' });
+    await expect(composer.locator('.composer-avatar')).toHaveText('な');
+    await expect(composer.locator('.composer-avatar img')).toHaveCount(0);
+
+    const picker = page.getByLabel('アバター画像を選択', { exact: true });
+    await picker.setInputFiles({ name: 'avatar.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a') });
+    await expect(page.getByRole('alert')).toContainText('JPEG、PNG、WebP');
+    await picker.setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: Buffer.alloc(3_670_017) });
+    await expect(page.getByRole('alert')).toContainText('3.5 MiB');
+
+    const avatar = await image(page, 'avatar.png');
+    const url = `data:image/png;base64,${avatar.buffer.toString('base64')}`;
+    let requests = 0;
+    await page.route('**/owner/avatar', async (route) => {
+        requests++;
+        expect(route.request().headers()['x-csrf-token']).toBe('composer-test-csrf');
+        expect(route.request().postDataBuffer()!.toString('latin1')).toContain('name="image"; filename="avatar.png"');
+        if (requests === 1) {
+            await route.fulfill({ status: 422, json: { message: '画像には 4096 × 4096 ピクセル以下の JPEG、PNG、WebP を使用してください。' } });
+            return;
+        }
+        inertiaPage.props.ownerIdentity.avatar = url;
+        inertiaPage.props.posts = [timelinePost];
+        await route.fulfill({ json: { url } });
+    });
+    await picker.setInputFiles(avatar);
+    await expect(page.getByRole('alert')).toContainText('4096 × 4096');
+    await expect(composer.locator('.composer-avatar')).toHaveText('な');
+
+    await picker.setInputFiles(avatar);
+    await expect(composer.locator('.composer-avatar img')).toHaveAttribute('src', url);
+    await expect(page.getByRole('article').locator('.post-avatar img')).toHaveAttribute('src', url);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(requests).toBe(2);
+});
+
+test('アバター画像が未設定なら投稿にも頭文字を表示する', async ({ page }) => {
+    const inertiaPage = await openComposer(page);
+    inertiaPage.props.posts = [timelinePost];
+    await page.reload();
+    await expect(page.getByRole('article').locator('.post-avatar')).toHaveText('な');
+    await expect(page.locator('.post-avatar img, .composer-avatar img')).toHaveCount(0);
 });
 
 test('公開ページには投稿フォームもログインリンクも表示しない', async ({ page }) => {

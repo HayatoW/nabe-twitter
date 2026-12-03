@@ -1,8 +1,8 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { Avatar, AvatarFallback } from '@ui-sdk/react/avatar';
 import type { MouseEvent } from 'react';
 import type { PostData, SharedProps } from './page-props';
 import DiscussionActions from './DiscussionActions';
+import OwnerAvatar from './OwnerAvatar';
 
 const dateFormat = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -13,7 +13,7 @@ export default function PostCard({ post, owner, permalink }: { post: PostData; o
 
     function openPost(event: MouseEvent<HTMLElement>) {
         if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        if (event.target instanceof Element && event.target.closest('a, button, img, input, select, textarea, label, summary, [contenteditable]')) return;
+        if (event.target instanceof Element && event.target.closest('a, button, img:not(.post-avatar img), input, select, textarea, label, summary, [contenteditable]')) return;
         if (event.currentTarget.ownerDocument.getSelection()?.isCollapsed === false) return;
         router.visit(href);
     }
@@ -21,7 +21,7 @@ export default function PostCard({ post, owner, permalink }: { post: PostData; o
     return (
         <article className="post-card" data-detail={!permalink} onClick={permalink ? openPost : undefined}>
             <header className="post-author">
-                <Avatar className="post-avatar" aria-hidden="true"><AvatarFallback>{ownerIdentity.name[0]}</AvatarFallback></Avatar>
+                <OwnerAvatar className="post-avatar" />
                 <div className="author-meta">
                     <strong>{ownerIdentity.name}</strong>
                     <span>{ownerIdentity.handle}</span>
