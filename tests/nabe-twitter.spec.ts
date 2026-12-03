@@ -128,6 +128,10 @@ test('only the owner can enroll and publish; posts and images are public', async
     await expect(publicPage).toHaveURL(/\/posts\/[\da-f-]+$/);
     await publicPage.getByRole('link', { name: 'タイムラインに戻る' }).click();
     await expect(publicPage).toHaveURL('/');
+    await post.locator('.post-avatar img').click();
+    await expect(publicPage).toHaveURL(/\/posts\/[\da-f-]+$/);
+    await publicPage.getByRole('link', { name: 'タイムラインに戻る' }).click();
+    await expect(publicPage).toHaveURL('/');
     await post.getByRole('link').click();
     await expect(publicPage).toHaveURL(/\/posts\/[\da-f-]+$/);
     await expect(publicPage.getByRole('heading', { name: '投稿', exact: true })).toBeVisible();
