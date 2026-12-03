@@ -172,8 +172,7 @@ pub(crate) async fn show(
     let id = id.parse::<Uuid>().map_err(|_| abort(404))?;
     let viewer = Viewer::resolve(&auth, &request).await?;
     let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
-    let mut post = load(&mut db, id, &images).await?;
-    let replies = discussion::post_detail(&mut db, &mut post, query, &viewer).await?;
+    let (post, replies) = discussion::post_detail(&mut db, id, &images, query, &viewer).await?;
     drop(db);
     let body = post.body.split_whitespace().collect::<Vec<_>>().join(" ");
     let title = if body.is_empty() {
@@ -195,17 +194,36 @@ pub(crate) async fn show(
         .with_view_data("post_social", social))
 }
 
-pub(crate) async fn load(db: &mut PgConnection, id: Uuid, images: &Images) -> Result<Post> {
-    let row: PostRow = sqlx::query_as(concat!(
-        "select ",
+// 投稿といいね・返信の集計を1往復で取得する。DB との往復回数がそのまま応答時間になるため。
+pub(crate) async fn load(
+    db: &mut PgConnection,
+    id: Uuid,
+    viewer: Uuid,
+    images: &Images,
+) -> Result<Post> {
+    let (id, body, keys, created_at, likes, replies, liked, liked_by_owner): TimelineRow =
+        sqlx::query_as(concat!(
+        "select post.*, likes.total, replies.total, coalesce(likes.liked, false), coalesce(likes.owner, false)
+         from (select ",
         post_columns!(),
-        " from nabe_twitter.posts where id = $1",
+        " from nabe_twitter.posts where id = $1) post(id, body, image_keys, created_at)
+         cross join lateral (
+            select count(*) total, bool_or(browser_key = $2) liked, bool_or(liked_by_owner) owner
+            from nabe_twitter.post_likes where post_id = post.id
+         ) likes
+         cross join lateral (
+            select count(*) total from nabe_twitter.post_replies where post_id = post.id and hidden_at is null
+         ) replies",
     ))
     .bind(id)
+    .bind(viewer)
     .fetch_optional(db)
     .await?
     .ok_or_else(|| abort(404))?;
-    Ok(post(row, images))
+    Ok(Post {
+        activity: Activity::new(likes, replies, liked, liked_by_owner),
+        ..post((id, body, keys, created_at), images)
+    })
 }
 
 #[laravel::input]

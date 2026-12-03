@@ -132,40 +132,6 @@ impl Activity {
     }
 }
 
-type ActivityRow = (Uuid, i64, i64, bool, bool);
-
-fn activities(rows: Vec<ActivityRow>) -> std::collections::HashMap<Uuid, Activity> {
-    rows.into_iter()
-        .map(|(id, likes, replies, liked, liked_by_owner)| {
-            (id, Activity::new(likes, replies, liked, liked_by_owner))
-        })
-        .collect()
-}
-
-async fn post_activity(
-    db: &mut PgConnection,
-    ids: &[Uuid],
-    viewer: Uuid,
-) -> Result<std::collections::HashMap<Uuid, Activity>> {
-    if ids.is_empty() {
-        return Ok(Default::default());
-    }
-    let rows = sqlx::query_as::<_, ActivityRow>(
-        "select ids.id, coalesce(likes.total, 0), coalesce(replies.total, 0),
-                coalesce(likes.liked, false), coalesce(likes.owner, false)
-         from unnest($1::uuid[]) ids(id)
-         left join (
-            select post_id, count(*) total, bool_or(browser_key = $2) liked, bool_or(liked_by_owner) owner
-            from nabe_twitter.post_likes where post_id = any($1) group by post_id
-         ) likes on likes.post_id = ids.id
-         left join (
-            select post_id, count(*) total from nabe_twitter.post_replies
-            where post_id = any($1) and hidden_at is null group by post_id
-         ) replies on replies.post_id = ids.id",
-    ).bind(ids).bind(viewer).fetch_all(db).await?;
-    Ok(activities(rows))
-}
-
 #[derive(Deserialize)]
 pub(crate) struct ReplyQuery {
     after: Option<Uuid>,
@@ -280,15 +246,14 @@ impl ReplyPage {
 
 pub(crate) async fn post_detail(
     db: &mut PgConnection,
-    post: &mut posts::Post,
+    id: Uuid,
+    images: &Images,
     query: ReplyQuery,
     viewer: &Viewer,
-) -> Result<ReplyPage> {
-    post.activity = post_activity(db, &[post.id], viewer.key)
-        .await?
-        .remove(&post.id)
-        .unwrap_or_default();
-    ReplyPage::load(db, post.id, None, query.after, viewer.key).await
+) -> Result<(posts::Post, ReplyPage)> {
+    let post = posts::load(db, id, viewer.key, images).await?;
+    let replies = ReplyPage::load(db, id, None, query.after, viewer.key).await?;
+    Ok((post, replies))
 }
 
 pub(crate) async fn reply_detail(
@@ -320,11 +285,7 @@ pub(crate) async fn reply_detail(
     .fetch_all(&mut *db)
     .await?;
     let post_id = ancestors.last().ok_or_else(|| abort(404))?.row.post_id;
-    let mut post = posts::load(&mut db, post_id, &images).await?;
-    post.activity = post_activity(&mut db, &[post_id], viewer.key)
-        .await?
-        .remove(&post_id)
-        .unwrap_or_default();
+    let post = posts::load(&mut db, post_id, viewer.key, &images).await?;
     let reply = ancestors.pop().ok_or_else(|| abort(404))?;
     let replies = ReplyPage::load(&mut db, post_id, Some(id), query.after, viewer.key).await?;
     Ok(inertia.render("Reply", props! {
@@ -608,6 +569,22 @@ mod tests {
         assert!(reply_text(&input, true).is_err());
     }
 
+    async fn post_likes(
+        db: &mut PgConnection,
+        post: Uuid,
+        viewer: Uuid,
+    ) -> (i64, Option<bool>, Option<bool>) {
+        sqlx::query_as(
+            "select count(*), bool_or(browser_key = $2), bool_or(liked_by_owner)
+             from nabe_twitter.post_likes where post_id = $1",
+        )
+        .bind(post)
+        .bind(viewer)
+        .fetch_one(db)
+        .await
+        .unwrap()
+    }
+
     #[tokio::test]
     async fn like_writes_are_idempotent_when_database_is_available() {
         let Ok(url) = std::env::var("DISCUSSION_TEST_DATABASE_URL") else {
@@ -630,26 +607,16 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let activity = post_activity(&mut tx, &[post], viewer)
-            .await
-            .unwrap()
-            .remove(&post)
-            .unwrap();
-        assert_eq!(activity.likes, 1);
-        assert!(activity.liked && activity.liked_by_owner);
+        let activity = post_likes(&mut tx, post, viewer).await;
+        assert_eq!(activity, (1, Some(true), Some(true)));
         for _ in 0..2 {
             Target::Post
                 .set_like(&mut tx, post, viewer, true, false)
                 .await
                 .unwrap();
         }
-        let activity = post_activity(&mut tx, &[post], viewer)
-            .await
-            .unwrap()
-            .remove(&post)
-            .unwrap();
-        assert_eq!(activity.likes, 0);
-        assert!(!activity.liked && !activity.liked_by_owner);
+        let activity = post_likes(&mut tx, post, viewer).await;
+        assert_eq!(activity, (0, None, None));
         tx.rollback().await.unwrap();
     }
 }
