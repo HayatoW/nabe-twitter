@@ -65,7 +65,11 @@ fn sentry_otlp(env: &Env) -> Option<(String, String)> {
     ]
     .iter()
     .any(|key| is_set(env, key));
-    if overridden || env.get("OTEL_SDK_DISABLED").unwrap_or(false) {
+    let disabled = env.get("OTEL_SDK_DISABLED").unwrap_or(false)
+        || env
+            .get::<String>("OTEL_TRACES_EXPORTER")
+            .is_some_and(|exporter| exporter.trim().eq_ignore_ascii_case("none"));
+    if overridden || disabled {
         return None;
     }
     let dsn = env.get::<String>("SENTRY_DSN")?.parse::<Dsn>().ok()?;
@@ -225,6 +229,7 @@ mod tests {
         for explicit in [
             ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
             ("OTEL_SDK_DISABLED", "true"),
+            ("OTEL_TRACES_EXPORTER", "none"),
         ] {
             assert!(sentry_otlp(&Env::from_iter([dsn, explicit])).is_none());
         }
