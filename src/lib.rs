@@ -58,9 +58,15 @@ pub fn application() -> ApplicationBuilder {
 fn configure(builder: ApplicationBuilder) -> ApplicationBuilder {
     let env = Env::from_process();
     let sentry_dsn = monitoring::frontend_dsn(&env);
+    let tracer_provider = monitoring::tracer_provider(&env);
     let turnstile = turnstile::Turnstile::from_env(&env);
     let turnstile_site_key = turnstile.site_key().map(str::to_owned);
     builder
+        .with_logging(move |logging, _| {
+            if let Some(provider) = tracer_provider {
+                logging.tracer_provider(provider);
+            }
+        })
         .with_env("SESSION_DRIVER", "database")
         .with_env("SESSION_TABLE", "nabe_twitter.sessions")
         .with_env("SESSION_ENCRYPT", "true")
