@@ -61,6 +61,7 @@ fn configure(builder: ApplicationBuilder) -> ApplicationBuilder {
     let turnstile = turnstile::Turnstile::from_env(&env);
     let turnstile_site_key = turnstile.site_key().map(str::to_owned);
     builder
+        .with_envs(monitoring::tracing_env(&env))
         .with_env("SESSION_DRIVER", "database")
         .with_env("SESSION_TABLE", "nabe_twitter.sessions")
         .with_env("SESSION_ENCRYPT", "true")
