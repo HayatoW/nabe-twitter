@@ -76,6 +76,10 @@ impl Viewer {
         })
     }
 
+    pub(crate) fn key(&self) -> Uuid {
+        self.key
+    }
+
     fn remember_guest(&self, response: Response, verified: bool) -> Response {
         if self.owner || !(verified || self.guest_verified) {
             return response;
@@ -117,39 +121,25 @@ pub(crate) struct Activity {
     liked_by_owner: bool,
 }
 
+impl Activity {
+    pub(crate) fn new(likes: i64, replies: i64, liked: bool, liked_by_owner: bool) -> Self {
+        Self {
+            likes,
+            replies,
+            liked,
+            liked_by_owner,
+        }
+    }
+}
+
 type ActivityRow = (Uuid, i64, i64, bool, bool);
 
 fn activities(rows: Vec<ActivityRow>) -> std::collections::HashMap<Uuid, Activity> {
     rows.into_iter()
         .map(|(id, likes, replies, liked, liked_by_owner)| {
-            (
-                id,
-                Activity {
-                    likes,
-                    replies,
-                    liked,
-                    liked_by_owner,
-                },
-            )
+            (id, Activity::new(likes, replies, liked, liked_by_owner))
         })
         .collect()
-}
-
-pub(crate) async fn decorate_posts(
-    db: &mut PgConnection,
-    posts: &mut [posts::Post],
-    viewer: &Viewer,
-) -> Result<()> {
-    let mut activity = post_activity(
-        db,
-        &posts.iter().map(|post| post.id).collect::<Vec<_>>(),
-        viewer.key,
-    )
-    .await?;
-    for post in posts {
-        post.activity = activity.remove(&post.id).unwrap_or_default();
-    }
-    Ok(())
 }
 
 async fn post_activity(
