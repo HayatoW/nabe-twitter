@@ -76,6 +76,10 @@ impl Viewer {
         })
     }
 
+    pub(crate) fn key(&self) -> Uuid {
+        self.key
+    }
+
     fn remember_guest(&self, response: Response, verified: bool) -> Response {
         if self.owner || !(verified || self.guest_verified) {
             return response;
@@ -117,8 +121,8 @@ pub(crate) struct Activity {
     liked_by_owner: bool,
 }
 
-impl From<(i64, i64, bool, bool)> for Activity {
-    fn from((likes, replies, liked, liked_by_owner): (i64, i64, bool, bool)) -> Self {
+impl Activity {
+    pub(crate) fn new(likes: i64, replies: i64, liked: bool, liked_by_owner: bool) -> Self {
         Self {
             likes,
             replies,
@@ -126,65 +130,6 @@ impl From<(i64, i64, bool, bool)> for Activity {
             liked_by_owner,
         }
     }
-}
-
-type ActivityRow = (Uuid, i64, i64, bool, bool);
-
-fn activities(rows: Vec<ActivityRow>) -> std::collections::HashMap<Uuid, Activity> {
-    rows.into_iter()
-        .map(|(id, likes, replies, liked, liked_by_owner)| {
-            (
-                id,
-                Activity {
-                    likes,
-                    replies,
-                    liked,
-                    liked_by_owner,
-                },
-            )
-        })
-        .collect()
-}
-
-pub(crate) async fn decorate_posts(
-    db: &mut PgConnection,
-    posts: &mut [posts::Post],
-    viewer: &Viewer,
-) -> Result<()> {
-    let mut activity = post_activity(
-        db,
-        &posts.iter().map(|post| post.id).collect::<Vec<_>>(),
-        viewer.key,
-    )
-    .await?;
-    for post in posts {
-        post.activity = activity.remove(&post.id).unwrap_or_default();
-    }
-    Ok(())
-}
-
-async fn post_activity(
-    db: &mut PgConnection,
-    ids: &[Uuid],
-    viewer: Uuid,
-) -> Result<std::collections::HashMap<Uuid, Activity>> {
-    if ids.is_empty() {
-        return Ok(Default::default());
-    }
-    let rows = sqlx::query_as::<_, ActivityRow>(
-        "select ids.id, coalesce(likes.total, 0), coalesce(replies.total, 0),
-                coalesce(likes.liked, false), coalesce(likes.owner, false)
-         from unnest($1::uuid[]) ids(id)
-         left join (
-            select post_id, count(*) total, bool_or(browser_key = $2) liked, bool_or(liked_by_owner) owner
-            from nabe_twitter.post_likes where post_id = any($1) group by post_id
-         ) likes on likes.post_id = ids.id
-         left join (
-            select post_id, count(*) total from nabe_twitter.post_replies
-            where post_id = any($1) and hidden_at is null group by post_id
-         ) replies on replies.post_id = ids.id",
-    ).bind(ids).bind(viewer).fetch_all(db).await?;
-    Ok(activities(rows))
 }
 
 #[derive(Deserialize)]
@@ -224,6 +169,46 @@ struct Reply {
     activity: Activity,
 }
 
+impl sqlx::FromRow<'_, PgRow> for Reply {
+    fn from_row(row: &PgRow) -> std::result::Result<Self, sqlx::Error> {
+        Ok(Self {
+            activity: Activity {
+                likes: row.try_get("likes")?,
+                replies: row.try_get("replies")?,
+                liked: row.try_get("liked")?,
+                liked_by_owner: row.try_get("liked_by_owner")?,
+            },
+            row: ReplyRow::from_row(row)?,
+        })
+    }
+}
+
+// 返信の一覧といいね・子返信の集計を1往復で取得する。DB との往復回数がそのまま応答時間になるため。
+// `$replies` は `ReplyRow` の列を返す select、`$viewer` は閲覧者の browser_key のプレースホルダ。
+macro_rules! decorated_replies {
+    ($replies:literal, $viewer:literal, $order:literal) => {
+        concat!(
+            "select reply.*, likes.total likes, children.total replies,
+                    coalesce(likes.liked, false) liked, coalesce(likes.owner, false) liked_by_owner
+             from (",
+            $replies,
+            ") reply
+             cross join lateral (
+                select count(*) total, bool_or(browser_key = ",
+            $viewer,
+            ") liked, bool_or(liked_by_owner) owner
+                from nabe_twitter.reply_likes where reply_id = reply.id
+             ) likes
+             cross join lateral (
+                select count(*) total from nabe_twitter.post_replies
+                where parent_reply_id = reply.id and hidden_at is null
+             ) children
+             order by ",
+            $order
+        )
+    };
+}
+
 #[derive(Serialize)]
 pub(crate) struct ReplyPage {
     items: Vec<Reply>,
@@ -238,7 +223,8 @@ impl ReplyPage {
         after: Option<Uuid>,
         viewer: Uuid,
     ) -> Result<Self> {
-        let mut rows = sqlx::query_as::<_, ReplyRow>(
+        // 固定幅の ISO 文字列なので、`created_at` の文字列順は時刻順と一致する。
+        let mut items = sqlx::query_as::<_, Reply>(decorated_replies!(
             r#"select id, post_id, parent_reply_id, author_kind, display_name, body,
                       to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') created_at
                from nabe_twitter.post_replies
@@ -248,46 +234,14 @@ impl ReplyPage {
                     where id = $3 and post_id = $1 and parent_reply_id is not distinct from $2
                  ))
                order by created_at, id limit $4"#,
-        ).bind(post).bind(parent).bind(after).bind(PAGE_SIZE + 1).fetch_all(&mut *db).await?;
-        let next = (rows.len() > PAGE_SIZE as usize).then(|| rows[PAGE_SIZE as usize - 1].id);
-        rows.truncate(PAGE_SIZE as usize);
-        Ok(Self {
-            items: decorate_replies(db, rows, viewer).await?,
-            next,
-        })
+            "$5",
+            "reply.created_at, reply.id"
+        ))
+        .bind(post).bind(parent).bind(after).bind(PAGE_SIZE + 1).bind(viewer).fetch_all(db).await?;
+        let next = (items.len() > PAGE_SIZE as usize).then(|| items[PAGE_SIZE as usize - 1].row.id);
+        items.truncate(PAGE_SIZE as usize);
+        Ok(Self { items, next })
     }
-}
-
-async fn decorate_replies(
-    db: &mut PgConnection,
-    rows: Vec<ReplyRow>,
-    viewer: Uuid,
-) -> Result<Vec<Reply>> {
-    if rows.is_empty() {
-        return Ok(Vec::new());
-    }
-    let ids: Vec<_> = rows.iter().map(|reply| reply.id).collect();
-    let totals = sqlx::query_as::<_, ActivityRow>(
-        "select ids.id, coalesce(likes.total, 0), coalesce(children.total, 0),
-                coalesce(likes.liked, false), coalesce(likes.owner, false)
-         from unnest($1::uuid[]) ids(id)
-         left join (
-            select reply_id, count(*) total, bool_or(browser_key = $2) liked, bool_or(liked_by_owner) owner
-            from nabe_twitter.reply_likes where reply_id = any($1) group by reply_id
-         ) likes on likes.reply_id = ids.id
-         left join (
-            select parent_reply_id, count(*) total from nabe_twitter.post_replies
-            where parent_reply_id = any($1) and hidden_at is null group by parent_reply_id
-         ) children on children.parent_reply_id = ids.id",
-    ).bind(ids).bind(viewer).fetch_all(db).await?;
-    let mut totals = activities(totals);
-    Ok(rows
-        .into_iter()
-        .map(|row| Reply {
-            activity: totals.remove(&row.id).unwrap_or_default(),
-            row,
-        })
-        .collect())
 }
 
 pub(crate) async fn post_detail(
@@ -313,7 +267,7 @@ pub(crate) async fn reply_detail(
     let id = parse_id(&id)?;
     let viewer = Viewer::resolve(&auth, &request).await?;
     let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
-    let rows = sqlx::query_as::<_, ReplyRow>(
+    let mut ancestors = sqlx::query_as::<_, Reply>(decorated_replies!(
         r#"with recursive ancestors as (
                select *, 0 depth from nabe_twitter.post_replies where id = $1 and hidden_at is null
                union all
@@ -321,16 +275,17 @@ pub(crate) async fn reply_detail(
                join ancestors child on parent.id = child.parent_reply_id
            )
            select id, post_id, parent_reply_id, author_kind, display_name, body,
-                  to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') created_at
-           from ancestors where not exists (select 1 from ancestors where hidden_at is not null)
-           order by depth desc"#,
-    )
+                  to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') created_at, depth
+           from ancestors where not exists (select 1 from ancestors where hidden_at is not null)"#,
+        "$2",
+        "reply.depth desc"
+    ))
     .bind(id)
+    .bind(viewer.key)
     .fetch_all(&mut *db)
     .await?;
-    let post_id = rows.last().ok_or_else(|| abort(404))?.post_id;
+    let post_id = ancestors.last().ok_or_else(|| abort(404))?.row.post_id;
     let post = posts::load(&mut db, post_id, viewer.key, &images).await?;
-    let mut ancestors = decorate_replies(&mut db, rows, viewer.key).await?;
     let reply = ancestors.pop().ok_or_else(|| abort(404))?;
     let replies = ReplyPage::load(&mut db, post_id, Some(id), query.after, viewer.key).await?;
     Ok(inertia.render("Reply", props! {
@@ -614,6 +569,22 @@ mod tests {
         assert!(reply_text(&input, true).is_err());
     }
 
+    async fn post_likes(
+        db: &mut PgConnection,
+        post: Uuid,
+        viewer: Uuid,
+    ) -> (i64, Option<bool>, Option<bool>) {
+        sqlx::query_as(
+            "select count(*), bool_or(browser_key = $2), bool_or(liked_by_owner)
+             from nabe_twitter.post_likes where post_id = $1",
+        )
+        .bind(post)
+        .bind(viewer)
+        .fetch_one(db)
+        .await
+        .unwrap()
+    }
+
     #[tokio::test]
     async fn like_writes_are_idempotent_when_database_is_available() {
         let Ok(url) = std::env::var("DISCUSSION_TEST_DATABASE_URL") else {
@@ -636,26 +607,16 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let activity = post_activity(&mut tx, &[post], viewer)
-            .await
-            .unwrap()
-            .remove(&post)
-            .unwrap();
-        assert_eq!(activity.likes, 1);
-        assert!(activity.liked && activity.liked_by_owner);
+        let activity = post_likes(&mut tx, post, viewer).await;
+        assert_eq!(activity, (1, Some(true), Some(true)));
         for _ in 0..2 {
             Target::Post
                 .set_like(&mut tx, post, viewer, true, false)
                 .await
                 .unwrap();
         }
-        let activity = post_activity(&mut tx, &[post], viewer)
-            .await
-            .unwrap()
-            .remove(&post)
-            .unwrap();
-        assert_eq!(activity.likes, 0);
-        assert!(!activity.liked && !activity.liked_by_owner);
+        let activity = post_likes(&mut tx, post, viewer).await;
+        assert_eq!(activity, (0, None, None));
         tx.rollback().await.unwrap();
     }
 }

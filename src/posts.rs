@@ -85,7 +85,7 @@ pub(crate) struct Post {
 }
 
 type PostRow = (Uuid, String, Vec<String>, String);
-type PostWithActivityRow = (Uuid, String, Vec<String>, String, i64, i64, bool, bool);
+type TimelineRow = (Uuid, String, Vec<String>, String, i64, i64, bool, bool);
 
 // `concat!` で各クエリを `&'static str` のまま保てるよう、`const` ではなくリテラルに展開するマクロにしている。
 macro_rules! post_columns {
@@ -124,21 +124,37 @@ pub(crate) async fn timeline(
 ) -> Result<Page> {
     let viewer = Viewer::resolve(&auth, &request).await?;
     let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
-    let rows: Vec<PostRow> = sqlx::query_as(concat!(
-        "select ",
+    // 投稿といいね・返信の集計を1往復で取得する。DB との往復回数がそのまま応答時間になるため。
+    let rows: Vec<TimelineRow> = sqlx::query_as(concat!(
+        "select page.*, likes.total, replies.total, coalesce(likes.liked, false), coalesce(likes.owner, false)
+         from (select ",
         post_columns!(),
         " from nabe_twitter.posts
-         where $1::uuid is null or (created_at, id) < (select created_at, id from nabe_twitter.posts where id = $1)
-         order by created_at desc, id desc limit $2",
+            where $1::uuid is null or (created_at, id) < (select created_at, id from nabe_twitter.posts where id = $1)
+            order by created_at desc, id desc limit $2
+         ) page(id, body, image_keys, created_at)
+         cross join lateral (
+            select count(*) total, bool_or(browser_key = $3) liked, bool_or(liked_by_owner) owner
+            from nabe_twitter.post_likes where post_id = page.id
+         ) likes
+         cross join lateral (
+            select count(*) total from nabe_twitter.post_replies where post_id = page.id and hidden_at is null
+         ) replies
+         order by page.created_at desc, page.id desc",
     ))
-        .bind(query.before).bind(PAGE_SIZE + 1).fetch_all(&mut *db).await?;
+        .bind(query.before).bind(PAGE_SIZE + 1).bind(viewer.key()).fetch_all(&mut *db).await?;
+    drop(db);
     let older = (rows.len() > PAGE_SIZE as usize).then(|| rows[PAGE_SIZE as usize - 1].0);
-    let mut posts: Vec<_> = rows
+    let posts: Vec<_> = rows
         .into_iter()
         .take(PAGE_SIZE as usize)
-        .map(|row| post(row, &images))
+        .map(
+            |(id, body, keys, created_at, likes, replies, liked, liked_by_owner)| Post {
+                activity: Activity::new(likes, replies, liked, liked_by_owner),
+                ..post((id, body, keys, created_at), &images)
+            },
+        )
         .collect();
-    discussion::decorate_posts(&mut db, &mut posts, &viewer).await?;
     Ok(inertia.render(
         "Timeline",
         props! { "posts" => posts, "older" => older, "owner" => viewer.owner, "limits" => POST_LIMITS },
@@ -185,7 +201,7 @@ pub(crate) async fn load(
     viewer: Uuid,
     images: &Images,
 ) -> Result<Post> {
-    let (id, body, keys, created_at, likes, replies, liked, liked_by_owner): PostWithActivityRow =
+    let (id, body, keys, created_at, likes, replies, liked, liked_by_owner): TimelineRow =
         sqlx::query_as(concat!(
         "select post.*, likes.total, replies.total, coalesce(likes.liked, false), coalesce(likes.owner, false)
          from (select ",
@@ -205,7 +221,7 @@ pub(crate) async fn load(
     .await?
     .ok_or_else(|| abort(404))?;
     Ok(Post {
-        activity: (likes, replies, liked, liked_by_owner).into(),
+        activity: Activity::new(likes, replies, liked, liked_by_owner),
         ..post((id, body, keys, created_at), images)
     })
 }
