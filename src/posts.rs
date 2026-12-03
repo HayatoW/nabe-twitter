@@ -171,9 +171,7 @@ pub(crate) async fn show(
 ) -> Result<Page> {
     let id = id.parse::<Uuid>().map_err(|_| abort(404))?;
     let viewer = Viewer::resolve(&auth, &request).await?;
-    let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
-    let (post, replies) = discussion::post_detail(&mut db, id, &images, query, &viewer).await?;
-    drop(db);
+    let (post, replies) = discussion::post_detail(id, &images, query, &viewer).await?;
     let body = post.body.split_whitespace().collect::<Vec<_>>().join(" ");
     let title = if body.is_empty() {
         "投稿 · nabe-twitter".to_owned()

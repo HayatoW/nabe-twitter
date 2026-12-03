@@ -245,15 +245,33 @@ impl ReplyPage {
 }
 
 pub(crate) async fn post_detail(
-    db: &mut PgConnection,
     id: Uuid,
     images: &Images,
     query: ReplyQuery,
     viewer: &Viewer,
 ) -> Result<(posts::Post, ReplyPage)> {
-    let post = posts::load(db, id, viewer.key, images).await?;
-    let replies = ReplyPage::load(db, id, None, query.after, viewer.key).await?;
-    Ok((post, replies))
+    post_with_replies(id, None, images, query, viewer).await
+}
+
+/// 投稿と返信一覧は互いに依存しないため、別々の接続で同時に取得して DB 往復の待ちを重ねる。
+async fn post_with_replies(
+    post: Uuid,
+    parent: Option<Uuid>,
+    images: &Images,
+    query: ReplyQuery,
+    viewer: &Viewer,
+) -> Result<(posts::Post, ReplyPage)> {
+    let pool = db::default_connection_for::<Postgres>()?;
+    tokio::try_join!(
+        async {
+            let mut db = pool.acquire().await?;
+            posts::load(&mut db, post, viewer.key, images).await
+        },
+        async {
+            let mut db = pool.acquire().await?;
+            ReplyPage::load(&mut db, post, parent, query.after, viewer.key).await
+        },
+    )
 }
 
 pub(crate) async fn reply_detail(
@@ -285,9 +303,9 @@ pub(crate) async fn reply_detail(
     .fetch_all(&mut *db)
     .await?;
     let post_id = ancestors.last().ok_or_else(|| abort(404))?.row.post_id;
-    let post = posts::load(&mut db, post_id, viewer.key, &images).await?;
+    drop(db);
     let reply = ancestors.pop().ok_or_else(|| abort(404))?;
-    let replies = ReplyPage::load(&mut db, post_id, Some(id), query.after, viewer.key).await?;
+    let (post, replies) = post_with_replies(post_id, Some(id), &images, query, &viewer).await?;
     Ok(inertia.render("Reply", props! {
         "post" => post, "ancestors" => ancestors, "reply" => reply, "replies" => replies, "owner" => viewer.owner
     }))
