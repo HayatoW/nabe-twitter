@@ -117,6 +117,17 @@ pub(crate) struct Activity {
     liked_by_owner: bool,
 }
 
+impl From<(i64, i64, bool, bool)> for Activity {
+    fn from((likes, replies, liked, liked_by_owner): (i64, i64, bool, bool)) -> Self {
+        Self {
+            likes,
+            replies,
+            liked,
+            liked_by_owner,
+        }
+    }
+}
+
 type ActivityRow = (Uuid, i64, i64, bool, bool);
 
 fn activities(rows: Vec<ActivityRow>) -> std::collections::HashMap<Uuid, Activity> {
@@ -281,15 +292,14 @@ async fn decorate_replies(
 
 pub(crate) async fn post_detail(
     db: &mut PgConnection,
-    post: &mut posts::Post,
+    id: Uuid,
+    images: &Images,
     query: ReplyQuery,
     viewer: &Viewer,
-) -> Result<ReplyPage> {
-    post.activity = post_activity(db, &[post.id], viewer.key)
-        .await?
-        .remove(&post.id)
-        .unwrap_or_default();
-    ReplyPage::load(db, post.id, None, query.after, viewer.key).await
+) -> Result<(posts::Post, ReplyPage)> {
+    let post = posts::load(db, id, viewer.key, images).await?;
+    let replies = ReplyPage::load(db, id, None, query.after, viewer.key).await?;
+    Ok((post, replies))
 }
 
 pub(crate) async fn reply_detail(
@@ -319,11 +329,7 @@ pub(crate) async fn reply_detail(
     .fetch_all(&mut *db)
     .await?;
     let post_id = rows.last().ok_or_else(|| abort(404))?.post_id;
-    let mut post = posts::load(&mut db, post_id, &images).await?;
-    post.activity = post_activity(&mut db, &[post_id], viewer.key)
-        .await?
-        .remove(&post_id)
-        .unwrap_or_default();
+    let post = posts::load(&mut db, post_id, viewer.key, &images).await?;
     let mut ancestors = decorate_replies(&mut db, rows, viewer.key).await?;
     let reply = ancestors.pop().ok_or_else(|| abort(404))?;
     let replies = ReplyPage::load(&mut db, post_id, Some(id), query.after, viewer.key).await?;
