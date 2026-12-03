@@ -15,7 +15,33 @@ use laravel::{
     http::{Request, UploadedFile},
 };
 use serde::Serialize;
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 use uuid::Uuid;
+
+/// 全ページの共有 props がアバターを参照するため、キーをプロセス内に短時間キャッシュして DB 往復を省く。
+/// 別インスタンスでの変更は、この時間が過ぎるまで反映されない。
+const KEY_CACHE_TTL: Duration = Duration::from_secs(60);
+
+static KEY_CACHE: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+
+fn cached_key(now: Instant) -> Option<Option<String>> {
+    let cache = KEY_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    cache
+        .as_ref()
+        .filter(|(at, _)| now.duration_since(*at) < KEY_CACHE_TTL)
+        .map(|(_, key)| key.clone())
+}
+
+fn remember_key(now: Instant, key: Option<String>) {
+    *KEY_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((now, key));
+}
 
 const BYTES_PER_MIB: f64 = 1024.0 * 1024.0;
 
@@ -32,11 +58,20 @@ fn size_limit_message() -> String {
 
 /// 投稿者のアバター画像の公開 URL。未設定または投稿者が未登録なら `None`。
 pub(crate) async fn current_url(images: &Images) -> Result<Option<String>> {
-    let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
-    let key: Option<String> = sqlx::query_scalar("select avatar_key from nabe_twitter.owner")
-        .fetch_optional(&mut *db)
-        .await?
-        .flatten();
+    let now = Instant::now();
+    let key = match cached_key(now) {
+        Some(key) => key,
+        None => {
+            let mut db = db::default_connection_for::<Postgres>()?.acquire().await?;
+            let key: Option<String> =
+                sqlx::query_scalar("select avatar_key from nabe_twitter.owner")
+                    .fetch_optional(&mut *db)
+                    .await?
+                    .flatten();
+            remember_key(now, key.clone());
+            key
+        }
+    };
     Ok(key.map(|key| images.public_url(&key)))
 }
 
@@ -93,7 +128,9 @@ async fn replace(key: &str) -> Result<Option<String>> {
     .bind(key)
     .fetch_optional(&mut *db)
     .await?;
-    previous.ok_or_else(|| abort(404))
+    let previous = previous.ok_or_else(|| abort(404))?;
+    remember_key(Instant::now(), Some(key.to_owned()));
+    Ok(previous)
 }
 
 #[cfg(test)]
@@ -105,6 +142,17 @@ mod tests {
         let id = Uuid::new_v4();
         assert_eq!(key(id, "png"), format!("avatars/{id}.png"));
         assert_ne!(key(Uuid::new_v4(), "png"), key(Uuid::new_v4(), "png"));
+    }
+
+    #[test]
+    fn cached_avatar_key_expires_after_the_ttl() {
+        let now = Instant::now();
+        remember_key(now, Some("avatars/a.png".to_owned()));
+        assert_eq!(
+            cached_key(now + KEY_CACHE_TTL - Duration::from_secs(1)),
+            Some(Some("avatars/a.png".to_owned()))
+        );
+        assert_eq!(cached_key(now + KEY_CACHE_TTL), None);
     }
 
     #[test]
