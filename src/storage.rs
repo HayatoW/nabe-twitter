@@ -77,12 +77,12 @@ impl Images {
             .send()
             .await
             .map_err(logged(
-                &format!("投稿画像 {key} の Supabase Storage への送信に失敗"),
+                &format!("画像 {key} の Supabase Storage への送信に失敗"),
                 storage_error,
             ))?;
         if !response.status().is_success() {
             log_cause(
-                &format!("Supabase Storage が投稿画像 {key} の保存を拒否"),
+                &format!("Supabase Storage が画像 {key} の保存を拒否"),
                 response.status(),
             );
             return Err(storage_error());
@@ -92,7 +92,7 @@ impl Images {
 
     /// ベストエフォートで削除する。失敗は記録するだけで、呼び出し元には返さない。
     pub(crate) async fn remove(&self, key: &str) {
-        let context = format!("投稿画像 {key} の削除に失敗");
+        let context = format!("画像 {key} の削除に失敗");
         match self
             .http
             .delete(self.object_url(&format!("{BUCKET}/{key}")))
@@ -117,7 +117,7 @@ impl Images {
 }
 
 fn storage_error() -> laravel::Error {
-    abort_with(502, "投稿画像を Supabase Storage に保存できませんでした。")
+    abort_with(502, "画像を Supabase Storage に保存できませんでした。")
 }
 
 pub(crate) struct Picture {

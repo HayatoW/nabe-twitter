@@ -28,7 +28,7 @@ const MAX_BODY_CHARS: usize = 2000;
 const MAX_IMAGES: usize = 4;
 const BYTES_PER_MIB: u64 = 1024 * 1024;
 // 3.5 MiB。Vercel のリクエスト上限に合わせている。
-const MAX_UPLOAD_BYTES: u64 = 7 * BYTES_PER_MIB / 2;
+pub(crate) const MAX_UPLOAD_BYTES: u64 = 7 * BYTES_PER_MIB / 2;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -171,7 +171,10 @@ pub(crate) async fn show(
         "path": format!("/posts/{}", post.id),
     });
     Ok(inertia
-        .render("Post", props! { "post" => post, "replies" => replies, "owner" => viewer.owner })
+        .render(
+            "Post",
+            props! { "post" => post, "replies" => replies, "owner" => viewer.owner },
+        )
         .with_view_data("post_social", social))
 }
 

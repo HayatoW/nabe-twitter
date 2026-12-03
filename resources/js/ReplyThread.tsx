@@ -3,6 +3,7 @@ import { Avatar, AvatarFallback } from '@ui-sdk/react/avatar';
 import { useRef, useState, type SubmitEvent } from 'react';
 import { Button } from './Button';
 import DiscussionActions from './DiscussionActions';
+import OwnerAvatar from './OwnerAvatar';
 import { useDiscussionAction, writeDiscussion } from './discussion-actions';
 import type { ReplyData, ReplyPage, SharedProps } from './page-props';
 import { verifyVisitor } from './turnstile';
@@ -31,7 +32,9 @@ export function ReplyCard({ reply, owner, returnAfterHide = false }: { reply: Re
     return (
         <article className="post-card reply-card">
             <header className="post-author">
-                <Avatar className="post-avatar" aria-hidden="true"><AvatarFallback>{Array.from(name)[0]}</AvatarFallback></Avatar>
+                {byOwner
+                    ? <OwnerAvatar className="post-avatar" />
+                    : <Avatar className="post-avatar" aria-hidden="true"><AvatarFallback>{Array.from(name)[0]}</AvatarFallback></Avatar>}
                 <div className="author-meta">
                     <strong>{name}</strong>
                     {byOwner ? <span>{ownerIdentity.handle}</span> : reply.display_name && <span>（匿名）</span>}

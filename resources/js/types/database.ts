@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "owner": {
                   Row: {
-                    "id": string,"passkey": NonNullable<Json>,"singleton": boolean
+                    "avatar_key": string | null,"id": string,"passkey": NonNullable<Json>,"singleton": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "id": string,"passkey": NonNullable<Json>,"singleton"?: boolean
+                    "avatar_key"?: string | null,"id": string,"passkey": NonNullable<Json>,"singleton"?: boolean
                   }
                   Update: {
-                    "id"?: string,"passkey"?: NonNullable<Json>,"singleton"?: boolean
+                    "avatar_key"?: string | null,"id"?: string,"passkey"?: NonNullable<Json>,"singleton"?: boolean
                   }
                   Relationships: [
 

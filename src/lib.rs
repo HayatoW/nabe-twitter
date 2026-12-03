@@ -1,3 +1,4 @@
+mod avatar;
 mod discussion;
 mod monitoring;
 mod origin;
@@ -16,13 +17,15 @@ use laravel::{
 };
 use serde::Serialize;
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Serialize)]
 struct OwnerIdentity {
     name: &'static str,
     handle: &'static str,
+    avatar: Option<String>,
 }
 
-const OWNER_IDENTITY: OwnerIdentity = OwnerIdentity { name: "なべ", handle: "@nabe" };
+const OWNER_NAME: &str = "なべ";
+const OWNER_HANDLE: &str = "@nabe";
 
 struct SharedProps {
     sentry_dsn: Option<String>,
@@ -32,12 +35,18 @@ struct SharedProps {
 impl inertia::Middleware for SharedProps {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
         let session = request.session()?;
+        let images = laravel::container::resolve::<storage::Images>().await?;
+        let owner_identity = OwnerIdentity {
+            name: OWNER_NAME,
+            handle: OWNER_HANDLE,
+            avatar: avatar::current_url(&images).await?,
+        };
         Ok(inertia::props! {
             "csrf" => session.token(),
             "sentryDsn" => self.sentry_dsn.clone(),
             "turnstileSiteKey" => self.turnstile_site_key.clone(),
             "guestVerified" => discussion::guest_verified(request),
-            "ownerIdentity" => OWNER_IDENTITY,
+            "ownerIdentity" => owner_identity,
         })
     }
 }
@@ -69,7 +78,10 @@ fn configure(builder: ApplicationBuilder) -> ApplicationBuilder {
         })
         .with_middleware(move |middleware, _| {
             middleware.web(|web| {
-                web.append(inertia::middleware(SharedProps { sentry_dsn, turnstile_site_key }));
+                web.append(inertia::middleware(SharedProps {
+                    sentry_dsn,
+                    turnstile_site_key,
+                }));
             });
         })
         .with_routing(|routing, _| {
@@ -84,7 +96,12 @@ fn configure(builder: ApplicationBuilder) -> ApplicationBuilder {
                 route.get("/replies/{id}", discussion::reply_detail);
                 route.put("/replies/{id}/like", discussion::reply_like);
                 route.delete("/replies/{id}/like", discussion::reply_like);
-                route.delete("/replies/{id}", discussion::hide_reply).middleware(Authenticate);
+                route
+                    .delete("/replies/{id}", discussion::hide_reply)
+                    .middleware(Authenticate);
+                route
+                    .post("/owner/avatar", avatar::update)
+                    .middleware(Authenticate);
                 route.post("/owner/passkey/setup/options", passkeys::start_setup);
                 route.post("/owner/passkey/setup/finish", passkeys::finish_setup);
                 route.post("/owner/passkey/sign-in/options", passkeys::start_sign_in);

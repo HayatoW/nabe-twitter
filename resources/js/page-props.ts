@@ -3,7 +3,7 @@ import type { Database } from './types/database';
 export type SharedProps = {
     csrf: string;
     sentryDsn: string | null;
-    ownerIdentity: { name: string; handle: string };
+    ownerIdentity: { name: string; handle: string; avatar: string | null };
     guestVerified: boolean;
     turnstileSiteKey: string | null;
 };
