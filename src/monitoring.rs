@@ -2,8 +2,18 @@ use std::fmt::Display;
 
 use crate::origin::{self, PathRule, SchemeRule, UrlRules, UsernameRule};
 use laravel::{Error, config::Env};
+use opentelemetry::{
+    Context, KeyValue,
+    trace::{Link, SpanKind, TraceContextExt, TraceId},
+};
+use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithHttpConfig};
+use opentelemetry_sdk::{
+    Resource,
+    trace::{SamplingDecision, SamplingResult, SdkTracerProvider, ShouldSample},
+};
 use sentry::{ClientInitGuard, ClientOptions, Level, protocol::Event, types::Dsn};
 use url::Url;
+use uuid::Uuid;
 
 pub(crate) fn init(env: &Env) -> Option<ClientInitGuard> {
     let raw = env
@@ -23,47 +33,90 @@ pub(crate) fn init(env: &Env) -> Option<ClientInitGuard> {
     Some(sentry::init(options))
 }
 
-const TRACES_SAMPLE_RATE: &str = "0.1";
+const TRACES_SAMPLE_RATE: f64 = 0.1;
 
-/// `SENTRY_DSN` から、リクエストのトレースを Sentry の OTLP 受け口へ送る `OTEL_*` を導く。
-/// 明示的に設定された `OTEL_*` は上書きしない。
-pub(crate) fn tracing_env(env: &Env) -> Vec<(&'static str, String)> {
-    let mut vars = Vec::new();
-    let has_endpoint = [
+/// `SENTRY_DSN` のプロジェクトへ、リクエストのトレースを OTLP で送るプロバイダー。
+/// `OTEL_*` で送信先を明示した場合や止めた場合は、フレームワークの設定に任せる。
+pub(crate) fn tracer_provider(env: &Env) -> Option<SdkTracerProvider> {
+    let (endpoint, auth) = sentry_otlp(env)?;
+    let exporter = SpanExporter::builder()
+        .with_http()
+        .with_endpoint(endpoint)
+        .with_headers([("x-sentry-auth".to_owned(), auth)].into())
+        .build()
+        .map_err(|error| log_cause("Sentry へのトレース送信を無効にしました", error))
+        .ok()?;
+    let service = env
+        .get::<String>("APP_NAME")
+        .unwrap_or_else(|| env!("CARGO_PKG_NAME").to_owned());
+    Some(
+        SdkTracerProvider::builder()
+            .with_batch_exporter(exporter)
+            .with_resource(Resource::builder().with_service_name(service).build())
+            .with_sampler(RequestRatio(TRACES_SAMPLE_RATE))
+            .build(),
+    )
+}
+
+fn sentry_otlp(env: &Env) -> Option<(String, String)> {
+    let overridden = [
         "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
         "OTEL_EXPORTER_OTLP_ENDPOINT",
     ]
     .iter()
     .any(|key| is_set(env, key));
-    if !has_endpoint {
-        let Some(dsn) = env
-            .get::<String>("SENTRY_DSN")
-            .and_then(|raw| raw.parse::<Dsn>().ok())
-        else {
-            return vars;
+    if overridden || env.get("OTEL_SDK_DISABLED").unwrap_or(false) {
+        return None;
+    }
+    let dsn = env.get::<String>("SENTRY_DSN")?.parse::<Dsn>().ok()?;
+    let endpoint = format!(
+        "{}://{}:{}{}/api/{}/integration/otlp/v1/traces",
+        dsn.scheme(),
+        dsn.host(),
+        dsn.port(),
+        dsn.path().trim_end_matches('/'),
+        dsn.project_id(),
+    );
+    Some((endpoint, format!("sentry sentry_key={}", dsn.public_key())))
+}
+
+/// リクエストごとに乱数で残すかを決め、その中のスパンはリクエストに従う。
+/// 公開サイトなので、外部から届く `traceparent` のトレース ID にも sampled フラグにも従わない。
+#[derive(Clone, Debug)]
+struct RequestRatio(f64);
+
+impl ShouldSample for RequestRatio {
+    fn should_sample(
+        &self,
+        parent: Option<&Context>,
+        _trace_id: TraceId,
+        _name: &str,
+        _kind: &SpanKind,
+        _attributes: &[KeyValue],
+        _links: &[Link],
+    ) -> SamplingResult {
+        let parent = parent
+            .filter(|context| context.has_active_span())
+            .map(|context| context.span().span_context().clone());
+        let sampled = match &parent {
+            Some(local) if !local.is_remote() => local.is_sampled(),
+            _ => {
+                let roll = (Uuid::new_v4().as_u128() >> 75) as f64 / (1u64 << 53) as f64;
+                roll < self.0
+            }
         };
-        let port = dsn.port();
-        let path = dsn.path().trim_end_matches('/');
-        vars.push((
-            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-            format!(
-                "{}://{}:{port}{path}/api/{}/integration/otlp/v1/traces",
-                dsn.scheme(),
-                dsn.host(),
-                dsn.project_id(),
-            ),
-        ));
-        vars.push((
-            "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
-            format!("x-sentry-auth=sentry sentry_key={}", dsn.public_key()),
-        ));
+        SamplingResult {
+            decision: if sampled {
+                SamplingDecision::RecordAndSample
+            } else {
+                SamplingDecision::Drop
+            },
+            attributes: Vec::new(),
+            trace_state: parent
+                .map(|parent| parent.trace_state().clone())
+                .unwrap_or_default(),
+        }
     }
-    if !is_set(env, "OTEL_TRACES_SAMPLER") {
-        // 公開サイトなので、外部から届く `traceparent` には従わず常に一定割合だけ残す。
-        vars.push(("OTEL_TRACES_SAMPLER", "traceidratio".to_owned()));
-        vars.push(("OTEL_TRACES_SAMPLER_ARG", TRACES_SAMPLE_RATE.to_owned()));
-    }
-    vars
 }
 
 fn is_set(env: &Env, key: &str) -> bool {
@@ -158,33 +211,67 @@ mod tests {
     }
 
     #[test]
-    fn traces_go_to_the_sentry_project_of_the_dsn_at_ten_percent() {
-        assert!(tracing_env(&Env::default()).is_empty());
+    fn traces_go_to_the_sentry_project_of_the_dsn() {
+        assert!(sentry_otlp(&Env::default()).is_none());
 
         let dsn = ("SENTRY_DSN", "https://abc123@o1.ingest.us.sentry.io/42");
         assert_eq!(
-            tracing_env(&Env::from_iter([dsn])),
-            [
-                (
-                    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-                    "https://o1.ingest.us.sentry.io:443/api/42/integration/otlp/v1/traces"
-                        .to_owned()
-                ),
-                (
-                    "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
-                    "x-sentry-auth=sentry sentry_key=abc123".to_owned()
-                ),
-                ("OTEL_TRACES_SAMPLER", "traceidratio".to_owned()),
-                ("OTEL_TRACES_SAMPLER_ARG", "0.1".to_owned()),
-            ]
+            sentry_otlp(&Env::from_iter([dsn])),
+            Some((
+                "https://o1.ingest.us.sentry.io:443/api/42/integration/otlp/v1/traces".to_owned(),
+                "sentry sentry_key=abc123".to_owned()
+            ))
         );
-
-        let explicit = [
-            dsn,
+        for explicit in [
             ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
-            ("OTEL_TRACES_SAMPLER", "always_on"),
-        ];
-        assert!(tracing_env(&Env::from_iter(explicit)).is_empty());
+            ("OTEL_SDK_DISABLED", "true"),
+        ] {
+            assert!(sentry_otlp(&Env::from_iter([dsn, explicit])).is_none());
+        }
+    }
+
+    #[test]
+    fn a_caller_cannot_choose_which_requests_are_traced() {
+        use opentelemetry::trace::{SpanContext, SpanId, TraceFlags, TraceState};
+
+        let parent = |flags, remote| {
+            Context::new().with_remote_span_context(SpanContext::new(
+                TraceId::from(1_u128),
+                SpanId::from(1_u64),
+                flags,
+                remote,
+                TraceState::default(),
+            ))
+        };
+        let sampled = |sampler: &RequestRatio, parent: Option<&Context>| {
+            let result = sampler.should_sample(
+                parent,
+                TraceId::from(1_u128),
+                "GET /",
+                &SpanKind::Server,
+                &[],
+                &[],
+            );
+            result.decision == SamplingDecision::RecordAndSample
+        };
+
+        let forced = parent(TraceFlags::SAMPLED, true);
+        assert!(!sampled(&RequestRatio(0.0), Some(&forced)));
+        assert!(sampled(&RequestRatio(1.0), None));
+        let kept = (0..2000)
+            .filter(|_| sampled(&RequestRatio(0.1), Some(&forced)))
+            .count();
+        assert!((100..300).contains(&kept), "kept {kept} of 2000");
+
+        // リクエスト内のスパンは、リクエストの判定に従う。
+        assert!(sampled(
+            &RequestRatio(0.0),
+            Some(&parent(TraceFlags::SAMPLED, false))
+        ));
+        assert!(!sampled(
+            &RequestRatio(1.0),
+            Some(&parent(TraceFlags::NOT_SAMPLED, false))
+        ));
     }
 
     #[test]
