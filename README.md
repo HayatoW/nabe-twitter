@@ -46,7 +46,7 @@ Chromium の仮想認証器とローカルの Supabase データベースおよ�
 ## Vercel Hobby と Supabase へのデプロイ
 
 1. 専用の Supabase プロジェクトを作成します。このリポジトリで `npx supabase@3.5.0 login`、`npx supabase@3.5.0 link --project-ref <ref>`、`npx supabase@3.5.0 config push --remote=<ref>`、`npx supabase@3.5.0 db push --remote=<ref>` の順に実行します。`<ref>` は本番のプロジェクト参照 ID です。`db push` で `--remote` を省略するとローカル DB が対象になります。データベース、Storage バケット、ローカルサービスの設定は `supabase/config.jsonc` および SQL マイグレーションで管理します。アプリのテーブルは Supabase の公開 REST API に公開しません。画像は公開 URL で閲覧でき、未認証のアップロードは禁止です。Supabase Auth は使用しません。
-2. 専用の Vercel Hobby プロジェクトでプリセットに **Container** を指定します。ルートの `Dockerfile` が React のアセットと Laravel Rust サーバーをビルドします。デプロイする前に、次の本番用環境変数を設定してください。
+2. 専用の Vercel Hobby プロジェクトでプリセットに **Container** を指定します。ルートの `Dockerfile` が React のアセットと Laravel Rust サーバーをビルドします。サーバーは `vercel.json` の `regions` で指定した東京（`hnd1`）で動きます。DB との往復を短くするため、Supabase プロジェクトと同じリージョンにしてください。デプロイする前に、次の本番用環境変数を設定してください。
 
    | 変数 | 値 |
    | --- | --- |
