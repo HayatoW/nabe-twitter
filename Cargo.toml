@@ -26,6 +26,3 @@ sentry = { version = "0.49.6", default-features = false, features = ["test"] }
 
 [profile.dev]
 debug = 0
-
-[profile.release]
-strip = "debuginfo"
