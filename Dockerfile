@@ -6,7 +6,7 @@ COPY vite.config.ts tsconfig.json ./
 COPY resources/js resources/js
 RUN npm run build
 
-FROM rust:1.99-bookworm AS backend
+FROM rust:1.100-bookworm AS backend
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY src src
