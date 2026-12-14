@@ -11,6 +11,7 @@ use laravel::{
     Application,
     auth::Authenticate,
     config::Env,
+    db::{self, sqlx::Postgres},
     foundation::ApplicationBuilder,
     http::Request,
     inertia::{self, Props},
@@ -121,5 +122,20 @@ fn configure(builder: ApplicationBuilder) -> ApplicationBuilder {
 
 pub fn run() -> std::process::ExitCode {
     let _sentry = monitoring::init(&Env::from_process());
-    application().run()
+    application()
+        .booted(|_| async {
+            laravel::task::spawn(warm_database());
+        })
+        .run()
+}
+
+/// 起動直後の最初のページは DB 接続を 2 本、順番に張るのを待っていた。起動時に並行して張っておく。
+async fn warm_database() {
+    let warmed = async {
+        let pool = db::default_connection_for::<Postgres>()?;
+        tokio::try_join!(pool.acquire(), pool.acquire()).map(drop)
+    };
+    if let Err(cause) = warmed.await {
+        monitoring::log_cause("起動時の DB 接続の確立に失敗", cause);
+    }
 }
